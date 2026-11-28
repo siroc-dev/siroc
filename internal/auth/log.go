@@ -4,6 +4,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -19,6 +20,18 @@ func ClientIP(r *http.Request) string {
 }
 
 func LogFailure(ip, username string) {
+	writeLogin(ip, username, "failed")
+}
+
+func LogSuccess(ip, username string) {
+	writeLogin(ip, username, "ok")
+}
+
+func loginLine(when time.Time, result, ip, username string) string {
+	return when.UTC().Format("2006-01-02 15:04:05") + " siroc login " + result + " ip=" + ip + " user=" + username + "\n"
+}
+
+func writeLogin(ip, username, result string) {
 	ip = strings.TrimSpace(ip)
 	if ip == "" {
 		return
@@ -35,11 +48,14 @@ func LogFailure(ip, username string) {
 	if len(username) > 64 {
 		username = username[:64]
 	}
-	line := time.Now().UTC().Format("2006-01-02 15:04:05") + " siroc login failed ip=" + ip + " user=" + username + "\n"
+	if result != "ok" && result != "failed" {
+		result = "failed"
+	}
+	_ = os.MkdirAll(filepath.Dir(AuthLogPath), 0750)
 	f, err := os.OpenFile(AuthLogPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0640)
 	if err != nil {
 		return
 	}
-	_, _ = f.WriteString(line)
+	_, _ = f.WriteString(loginLine(time.Now(), result, ip, username))
 	_ = f.Close()
 }

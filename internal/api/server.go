@@ -472,6 +472,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	auth.LogSuccess(ip, u.Username)
 	s.Auth.SetCookie(w, sid, !s.Cfg.DisableTLS)
 	s.Auth.ClearReturnCookie(w, !s.Cfg.DisableTLS)
 	if browser {

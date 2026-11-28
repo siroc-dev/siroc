@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestClientIPStripsPort(t *testing.T) {
@@ -16,8 +17,13 @@ func TestClientIPStripsPort(t *testing.T) {
 }
 
 func TestAuthFailLineFormat(t *testing.T) {
-	line := "2026-10-02 00:04:00 siroc login failed ip=203.0.113.9 user=admin"
-	if !strings.Contains(line, "siroc login failed ip=203.0.113.9") {
-		t.Fatalf("line=%q", line)
+	when := time.Date(2026, 10, 2, 0, 4, 0, 0, time.UTC)
+	failed := loginLine(when, "failed", "203.0.113.9", "admin")
+	if !strings.Contains(failed, "siroc login failed ip=203.0.113.9 user=admin") {
+		t.Fatalf("line=%q", failed)
+	}
+	ok := loginLine(when, "ok", "203.0.113.9", "admin")
+	if strings.Contains(ok, "login failed") || !strings.Contains(ok, "siroc login ok ip=203.0.113.9 user=admin") {
+		t.Fatalf("line=%q", ok)
 	}
 }

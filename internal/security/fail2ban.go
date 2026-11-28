@@ -22,30 +22,13 @@ const (
 )
 
 func EnsureFail2ban() error {
-	if _, err := exec.LookPath("fail2ban-client"); err != nil {
-		return nil
-	}
-	if err := os.MkdirAll("/var/log/siroc", 0750); err != nil {
+	// The panel writes this log. Create it even when fail2ban is not installed,
+	// or the Panel login page stays empty.
+	if err := ensureAuthLog(); err != nil {
 		return err
 	}
-	if u, err := user.Lookup("siroc"); err == nil {
-		uid, _ := strconv.Atoi(u.Uid)
-		gid, _ := strconv.Atoi(u.Gid)
-		_ = os.Chown("/var/log/siroc", uid, gid)
-		if st, err := os.Stat(auth.AuthLogPath); err == nil && !st.IsDir() {
-			_ = os.Chown(auth.AuthLogPath, uid, gid)
-		}
-	}
-	if _, err := os.Stat(auth.AuthLogPath); err != nil {
-		f, err := os.OpenFile(auth.AuthLogPath, os.O_CREATE|os.O_WRONLY, 0640)
-		if err == nil {
-			_ = f.Close()
-			if u, err := user.Lookup("siroc"); err == nil {
-				uid, _ := strconv.Atoi(u.Uid)
-				gid, _ := strconv.Atoi(u.Gid)
-				_ = os.Chown(auth.AuthLogPath, uid, gid)
-			}
-		}
+	if _, err := exec.LookPath("fail2ban-client"); err != nil {
+		return nil
 	}
 	filter := `[Definition]
 failregex = siroc login failed ip=<HOST>
@@ -71,6 +54,24 @@ datepattern = ^%%Y-%%m-%%d %%H:%%M:%%S
 	_ = exec.Command("systemctl", "enable", "--now", "fail2ban").Run()
 	if exec.Command("systemctl", "is-active", "--quiet", "fail2ban").Run() == nil {
 		_ = exec.Command("fail2ban-client", "reload").Run()
+	}
+	return nil
+}
+
+func ensureAuthLog() error {
+	if err := os.MkdirAll("/var/log/siroc", 0750); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(auth.AuthLogPath, os.O_CREATE|os.O_WRONLY, 0640)
+	if err != nil {
+		return err
+	}
+	_ = f.Close()
+	if u, err := user.Lookup("siroc"); err == nil {
+		uid, _ := strconv.Atoi(u.Uid)
+		gid, _ := strconv.Atoi(u.Gid)
+		_ = os.Chown("/var/log/siroc", uid, gid)
+		_ = os.Chown(auth.AuthLogPath, uid, gid)
 	}
 	return nil
 }
