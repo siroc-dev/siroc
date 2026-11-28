@@ -56,7 +56,19 @@ func ResolveAccess(access string, hosts []string) (stored string, mysql []string
 		return "", nil, fmt.Errorf("at most %d IP addresses", maxAccessIPs)
 	}
 	sort.Strings(ips)
-	return strings.Join(ips, ","), append(LocalHosts(), ips...), nil
+	mysql = LocalHosts()
+	have := map[string]struct{}{}
+	for _, host := range mysql {
+		have[host] = struct{}{}
+	}
+	for _, ip := range ips {
+		if _, ok := have[ip]; ok {
+			continue
+		}
+		have[ip] = struct{}{}
+		mysql = append(mysql, ip)
+	}
+	return strings.Join(ips, ","), mysql, nil
 }
 
 // DescribeStored splits the database column into the panel choice.
@@ -129,9 +141,10 @@ func cleanAccessIP(raw string) (string, error) {
 	if ip == nil {
 		return "", fmt.Errorf("invalid IP address %s", raw)
 	}
-	if ip.IsUnspecified() || ip.IsLoopback() || ip.IsMulticast() {
-		return "", fmt.Errorf("%s is already covered by localhost", ip.String())
+	if ip.IsUnspecified() || ip.IsMulticast() {
+		return "", fmt.Errorf("%s is not allowed", ip.String())
 	}
+	// 127.0.0.1 is TCP. MySQL does not treat it as the localhost socket account.
 	if v4 := ip.To4(); v4 != nil {
 		return v4.String(), nil
 	}

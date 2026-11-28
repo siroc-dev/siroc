@@ -27,6 +27,13 @@ func TestResolveAccess(t *testing.T) {
 	if _, _, err := ResolveAccess("ips", []string{"localhost"}); err == nil {
 		t.Fatal("localhost should fail as a specific ip")
 	}
+	stored, hosts, err = ResolveAccess("ips", []string{"127.0.0.1"})
+	if err != nil || stored != "127.0.0.1" {
+		t.Fatalf("loopback stored=%q err=%v", stored, err)
+	}
+	if strings.Join(hosts, ",") != "localhost,127.0.0.1" {
+		t.Fatalf("loopback hosts=%v", hosts)
+	}
 	if _, _, err := ResolveAccess("ips", []string{"10.0.0.0/8"}); err == nil {
 		t.Fatal("cidr should fail")
 	}

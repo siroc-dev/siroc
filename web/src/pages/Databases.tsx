@@ -825,7 +825,7 @@ export function Databases() {
       >
         <Form form={accessForm} layout="vertical" onFinish={saveAccess} requiredMark={false} style={{ marginTop: 8 }}>
           <Typography.Paragraph type="secondary">
-            Localhost stays allowed so the website and phpMyAdmin keep working. This applies to every database using this user. A remote IP can connect only when the database service listens on that network and port 3306 is open.
+            Localhost stays allowed so the website and phpMyAdmin keep working. 127.0.0.1 is a separate MySQL login from localhost, so enter it here when an app connects to 127.0.0.1. This applies to every database using this user. A remote IP can connect only when the database service listens on that network and port 3306 is open.
           </Typography.Paragraph>
           <Form.Item name="access" label="Connect from" rules={[{ required: true }]}>
             <Select
@@ -838,7 +838,7 @@ export function Databases() {
           </Form.Item>
           {editAccess === "ips" ? (
             <Form.Item name="hosts" label="IP addresses" rules={[{ required: true, message: "Enter at least one IP address" }]}>
-              <Input.TextArea rows={4} placeholder={"203.0.113.10\n198.51.100.8"} />
+              <Input.TextArea rows={4} placeholder={"127.0.0.1\n203.0.113.10"} />
             </Form.Item>
           ) : null}
         </Form>
@@ -880,7 +880,7 @@ export function Databases() {
           </Form.Item>
           {createAccess === "ips" ? (
             <Form.Item name="hosts" label="IP addresses" rules={[{ required: true, message: "Enter at least one IP address" }]}>
-              <Input.TextArea rows={3} placeholder={"203.0.113.10\n198.51.100.8"} />
+              <Input.TextArea rows={3} placeholder={"127.0.0.1\n203.0.113.10"} />
             </Form.Item>
           ) : null}
           <Space wrap style={{ marginBottom: 12 }}>
@@ -892,7 +892,7 @@ export function Databases() {
             </Button>
           </Space>
           <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
-            Empty suffix or password is filled with a random value. Final names look like alice_k7m2nq. This server can always connect. Specific IPs are extra addresses.
+            Empty suffix or password is filled with a random value. Final names look like alice_k7m2nq. This server can always connect through localhost. Add 127.0.0.1 when the app connects by that address.
           </Typography.Paragraph>
         </Form>
       </Modal>
