@@ -397,7 +397,7 @@ export function Backup({ admin, user }: { admin?: boolean; user?: string }) {
             },
             { title: "Size", render: (_, j) => (j.size ? formatBytes(j.size) : "—"), width: 110 },
             { title: "Remote", dataIndex: "remote", ellipsis: true },
-            { title: "Message", dataIndex: "message", ellipsis: true },
+            { title: "Message", dataIndex: "message" },
             {
               title: "",
               width: 120,

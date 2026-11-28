@@ -10,6 +10,13 @@ func TestLookupSystemLog(t *testing.T) {
 	if _, ok := lookupSystemLog("../passwd"); ok {
 		t.Fatal("reject unknown id")
 	}
+	ssh, ok := lookupSystemLog("ssh-login")
+	if !ok || ssh.Group != "ssh" || ssh.Kind != "logins" {
+		t.Fatalf("ssh login %#v %v", ssh, ok)
+	}
+	if systemLogCatalog()[0].ID == "ssh-login" {
+		t.Fatal("ssh logins should not replace the panel group")
+	}
 }
 
 func TestPHPFpmLogID(t *testing.T) {

@@ -1,6 +1,7 @@
 package weblog
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 
@@ -15,6 +16,12 @@ var (
 	mysqlRe      = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?)\s+\d+\s+\[(\w+)\]\s+(.*)$`)
 	redisRe      = regexp.MustCompile(`^\d+:\S+\s+(\d{1,2} [A-Z][a-z]{2} \d{4}(?: \d{2}:\d{2}:\d{2}(?:\.\d+)?)?)\s+([*#.\-])\s+(.*)$`)
 	phpFpmRe     = regexp.MustCompile(`^\[(\d{2}-[A-Z][a-z]{2}-\d{4} \d{2}:\d{2}:\d{2})\]\s+(\w+):\s+(.*)$`)
+	sshAccepted  = regexp.MustCompile(`Accepted (\S+) for (?:invalid user )?(\S+) from (\S+)`)
+	sshFailed    = regexp.MustCompile(`Failed (\S+) for (invalid user )?(\S+) from (\S+)`)
+	sshInvalid   = regexp.MustCompile(`Invalid user (\S+) from (\S+)`)
+	sshSession   = regexp.MustCompile(`session (opened|closed) for user (\S+)`)
+	sshMaxAuth   = regexp.MustCompile(`maximum authentication attempts exceeded for (?:invalid user )?(\S+) from (\S+)`)
+	sshClosed    = regexp.MustCompile(`(?:Disconnected from|Connection closed by|Received disconnect from)(?: authenticating user (\S+)| user (\S+))? ?(\S+)`)
 )
 
 func ParseSystemLogEntries(id, kind, content string) []rpc.SiteLogEntry {
@@ -35,6 +42,9 @@ func ParseSystemLogEntries(id, kind, content string) []rpc.SiteLogEntry {
 		entries = parseNginxError(content)
 	case id == "apache-error":
 		entries = parseApacheError(content)
+	case id == "ssh-login" || kind == "logins":
+		entries = parseSSHLoginEntries(content)
+		return capEntries(entries, true)
 	case id == "ssh-last" || kind == "command":
 		entries = parseLast(content)
 		return capEntries(entries, false)
@@ -152,6 +162,108 @@ func parsePHPFpm(content string) []rpc.SiteLogEntry {
 	return entries
 }
 
+func parseSSHLoginEntries(content string) []rpc.SiteLogEntry {
+	var entries []rpc.SiteLogEntry
+	for _, line := range strings.Split(content, "\n") {
+		line = strings.TrimRight(line, "\r")
+		if !isSSHLoginLine(line) {
+			continue
+		}
+		e, ok := parseSystemLine(line)
+		if !ok {
+			continue
+		}
+		if msg, level, user := formatSSHLogin(e.Message); msg != "" {
+			e.Message = msg
+			e.Level = level
+			e.Env = user
+		}
+		entries = append(entries, e)
+	}
+	return entries
+}
+
+func isSSHLoginLine(line string) bool {
+	low := strings.ToLower(line)
+	if !strings.Contains(low, "sshd") {
+		return false
+	}
+	switch {
+	case strings.Contains(low, "accepted "),
+		strings.Contains(low, "failed password"),
+		strings.Contains(low, "failed publickey"),
+		strings.Contains(low, "invalid user"),
+		strings.Contains(low, "authentication failure"),
+		strings.Contains(low, "maximum authentication attempts"),
+		strings.Contains(low, "disconnected from"),
+		strings.Contains(low, "connection closed by"),
+		strings.Contains(low, "received disconnect"),
+		strings.Contains(low, "session opened for user"),
+		strings.Contains(low, "session closed for user"):
+		return true
+	default:
+		return false
+	}
+}
+
+// FilterSSHLogins keeps sshd login lines and drops sudo, cron, and other auth noise.
+func FilterSSHLogins(content string) string {
+	var kept []string
+	for _, line := range strings.Split(content, "\n") {
+		line = strings.TrimRight(line, "\r")
+		if isSSHLoginLine(line) {
+			kept = append(kept, line)
+		}
+	}
+	return strings.Join(kept, "\n")
+}
+
+func sshUser(name string) string {
+	name = strings.TrimSpace(name)
+	if i := strings.IndexByte(name, '('); i > 0 {
+		name = name[:i]
+	}
+	return name
+}
+
+func formatSSHLogin(msg string) (text, level, user string) {
+	if m := sshAccepted.FindStringSubmatch(msg); m != nil {
+		return fmt.Sprintf("accepted %s from %s", m[1], m[3]), "info", sshUser(m[2])
+	}
+	if m := sshFailed.FindStringSubmatch(msg); m != nil {
+		user = sshUser(m[3])
+		if strings.TrimSpace(m[2]) != "" {
+			user = "invalid user " + user
+		}
+		return fmt.Sprintf("failed %s from %s", m[1], m[4]), "error", user
+	}
+	if m := sshMaxAuth.FindStringSubmatch(msg); m != nil {
+		return fmt.Sprintf("too many attempts from %s", m[2]), "error", sshUser(m[1])
+	}
+	if m := sshInvalid.FindStringSubmatch(msg); m != nil {
+		return fmt.Sprintf("invalid user from %s", m[2]), "error", sshUser(m[1])
+	}
+	if m := sshSession.FindStringSubmatch(msg); m != nil {
+		return "session " + m[1], "info", sshUser(m[2])
+	}
+	if m := sshClosed.FindStringSubmatch(msg); m != nil {
+		user = sshUser(m[1])
+		if user == "" {
+			user = sshUser(m[2])
+		}
+		level = "info"
+		if strings.Contains(strings.ToLower(msg), "preauth") {
+			level = "warning"
+		}
+		from := m[3]
+		if from == "" || from == "port" {
+			return "connection closed", level, user
+		}
+		return "connection closed from " + from, level, user
+	}
+	return "", "", ""
+}
+
 func parseLast(content string) []rpc.SiteLogEntry {
 	var entries []rpc.SiteLogEntry
 	for _, line := range strings.Split(content, "\n") {
@@ -189,7 +301,7 @@ func inferLevel(s string) string {
 		return "alert"
 	case strings.Contains(low, "crit"):
 		return "critical"
-	case strings.Contains(low, "error"), strings.Contains(low, "fail"), strings.Contains(low, "denied"), strings.Contains(low, "fatal"):
+	case strings.Contains(low, "error"), strings.Contains(low, "fail"), strings.Contains(low, "denied"), strings.Contains(low, "fatal"), strings.Contains(low, "invalid user"), strings.Contains(low, "authentication failure"):
 		return "error"
 	case strings.Contains(low, "warn"):
 		return "warning"

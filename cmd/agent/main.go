@@ -20,6 +20,7 @@ import (
 	"syscall"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
 	"golang.org/x/term"
 
 	"github.com/siroc-dev/siroc/internal/backup"
@@ -210,6 +211,7 @@ func main() {
 	}
 
 	r := chi.NewRouter()
+	r.Use(middleware.Recoverer)
 	r.Get("/health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, rpc.HealthResp{OK: true, Root: true, Socket: cfg.SocketPath})
 	})

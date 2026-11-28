@@ -1,6 +1,9 @@
 package weblog
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestParseSystemLogEntriesNewestFirst(t *testing.T) {
 	in := `2026-10-02 00:04:00 siroc login failed ip=203.0.113.9 user=admin
@@ -53,6 +56,36 @@ wtmp begins Fri Oct  1 00:00:00 2026
 `)
 	if len(last) != 2 || last[0].Message[:5] != "admin" {
 		t.Fatalf("last keeps newest first %+v", last)
+	}
+}
+
+func TestParseSSHLogins(t *testing.T) {
+	raw := `Oct  2 21:00:00 host sshd[12]: Accepted publickey for admin from 10.0.0.2 port 22 ssh2: ED25519 SHA256:abc
+Oct  2 21:00:01 host sudo[9]: pam_unix(sudo:session): session opened for user root(uid=0)
+Oct  2 21:01:00 host sshd[13]: Failed password for invalid user root from 10.0.0.9 port 22 ssh2
+Oct  2 21:02:00 host sshd[14]: pam_unix(sshd:session): session opened for user admin(uid=0)
+Oct  2 21:03:00 host sshd[15]: Disconnected from authenticating user guest 192.0.2.8 port 22 [preauth]
+Oct  2 21:04:00 host CRON[16]: pam_unix(cron:session): session opened for user root
+`
+	filtered := FilterSSHLogins(raw)
+	if strings.Contains(filtered, "sudo") || strings.Contains(filtered, "CRON") {
+		t.Fatalf("noise kept: %s", filtered)
+	}
+	got := ParseSystemLogEntries("ssh-login", "logins", filtered)
+	if len(got) != 4 {
+		t.Fatalf("entries %d %+v", len(got), got)
+	}
+	if got[0].Env != "guest" || got[0].Level != "warning" || got[0].Message != "connection closed from 192.0.2.8" {
+		t.Fatalf("newest %+v", got[0])
+	}
+	if got[1].Env != "admin" || got[1].Message != "session opened" {
+		t.Fatalf("session %+v", got[1])
+	}
+	if got[2].Level != "error" || got[2].Env != "invalid user root" || got[2].Message != "failed password from 10.0.0.9" {
+		t.Fatalf("failed %+v", got[2])
+	}
+	if got[3].Level != "info" || got[3].Env != "admin" || got[3].Message != "accepted publickey from 10.0.0.2" {
+		t.Fatalf("accepted %+v", got[3])
 	}
 }
 

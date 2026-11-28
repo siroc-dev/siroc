@@ -15,21 +15,58 @@ import (
 )
 
 type Client struct {
-	http *http.Client
-	base string
+	http   *http.Client
+	base   string
+	socket string
 }
 
 func NewClient(socket string) *Client {
 	t := &http.Transport{
+		// Each call dials the socket itself. A reused connection stays
+		// "open" after the agent restarts and the next POST fails immediately.
+		DisableKeepAlives: true,
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			var d net.Dialer
 			return d.DialContext(ctx, "unix", socket)
 		},
 	}
 	return &Client{
-		http: &http.Client{Transport: t, Timeout: 15 * time.Minute},
-		base: "http://agent",
+		http:   &http.Client{Transport: t, Timeout: 15 * time.Minute},
+		base:   "http://agent",
+		socket: socket,
 	}
+}
+
+// unreachable turns a transport failure into the reason the panel can show.
+// The raw error leads with Post "http://agent/...", which hides the dial error.
+func (c *Client) unreachable(err error) error {
+	if err == nil {
+		return nil
+	}
+	reason := err.Error()
+	if i := strings.Index(reason, "\": "); i >= 0 {
+		reason = reason[i+3:]
+	}
+	switch {
+	case strings.Contains(reason, "connection refused"), strings.Contains(reason, "no such file"):
+		return fmt.Errorf("agent unreachable: agent is not running (%s)", c.socket)
+	case strings.Contains(reason, "permission denied"):
+		return fmt.Errorf("agent unreachable: permission denied on %s", c.socket)
+	case strings.Contains(reason, "deadline exceeded"), strings.Contains(reason, "Client.Timeout"):
+		return fmt.Errorf("agent unreachable: timed out waiting for the agent")
+	case strings.Contains(reason, "connection reset"), strings.Contains(reason, "broken pipe"), reason == "EOF" || strings.HasSuffix(reason, ": EOF"):
+		return fmt.Errorf("agent unreachable: agent closed the connection")
+	default:
+		return fmt.Errorf("agent unreachable: %s", reason)
+	}
+}
+
+func agentDialFailure(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "agent is not running") || strings.Contains(msg, "connection refused") || strings.Contains(msg, "no such file")
 }
 
 // doLong is for uploads and downloads that can outlast the shared agent timeout.
@@ -67,7 +104,7 @@ func (c *Client) doTimeout(timeout time.Duration, method, path string, in, out a
 	}
 	res, err := httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("agent unreachable: %w", err)
+		return c.unreachable(err)
 	}
 	defer res.Body.Close()
 	b, err := io.ReadAll(res.Body)
@@ -256,7 +293,7 @@ func (c *Client) FileDownload(username, path string, root bool, roots ...string)
 	}
 	res, err := c.doLong(req)
 	if err != nil {
-		return nil, fmt.Errorf("agent unreachable: %w", err)
+		return nil, c.unreachable(err)
 	}
 	if res.StatusCode >= 400 {
 		defer res.Body.Close()
@@ -324,7 +361,7 @@ func (c *Client) FileUpload(username, path, filename string, r io.Reader, root b
 	res, err := c.doLong(req)
 	copyErr := <-errCh
 	if err != nil {
-		return fmt.Errorf("agent unreachable: %w", err)
+		return c.unreachable(err)
 	}
 	defer res.Body.Close()
 	b, _ := io.ReadAll(res.Body)
@@ -752,7 +789,7 @@ func (c *Client) ScanReport(id string) (string, []byte, error) {
 	}
 	res, err := c.http.Do(req)
 	if err != nil {
-		return "", nil, fmt.Errorf("agent unreachable: %w", err)
+		return "", nil, c.unreachable(err)
 	}
 	defer res.Body.Close()
 	b, _ := io.ReadAll(res.Body)
@@ -1146,7 +1183,19 @@ func (c *Client) RcloneCancel() (*RcloneRunResp, error) {
 
 func (c *Client) BackupRun(in BackupReq) (*BackupResp, error) {
 	var out BackupResp
-	err := c.doTimeout(6*time.Hour, http.MethodPost, "/backup/run", in, &out)
+	var err error
+	// A restart removes the socket before the new process listens again.
+	// The backup has not started until the agent accepts the request.
+	for attempt := 0; attempt < 5; attempt++ {
+		if attempt > 0 {
+			time.Sleep(time.Duration(attempt) * time.Second)
+		}
+		out = BackupResp{}
+		err = c.doTimeout(6*time.Hour, http.MethodPost, "/backup/run", in, &out)
+		if err == nil || !agentDialFailure(err) {
+			break
+		}
+	}
 	return &out, err
 }
 
@@ -1187,7 +1236,7 @@ func (c *Client) BackupUpload(filename string, r io.Reader) (*BackupResp, error)
 		return nil, fmt.Errorf("upload too large (max 10GB)")
 	}
 	if err != nil {
-		return nil, fmt.Errorf("agent unreachable: %w", err)
+		return nil, c.unreachable(err)
 	}
 	defer res.Body.Close()
 	b, _ := io.ReadAll(res.Body)
@@ -1241,7 +1290,7 @@ func (c *Client) DBExport(name, format string) (*http.Response, error) {
 	}
 	res, err := c.http.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("agent unreachable: %w", err)
+		return nil, c.unreachable(err)
 	}
 	if res.StatusCode >= 400 {
 		defer res.Body.Close()
@@ -1298,7 +1347,7 @@ func (c *Client) DBImport(name, user, password, filename string, r io.Reader) er
 	res, err := c.doLong(req)
 	copyErr := <-errCh
 	if err != nil {
-		return fmt.Errorf("agent unreachable: %w", err)
+		return c.unreachable(err)
 	}
 	defer res.Body.Close()
 	b, _ := io.ReadAll(res.Body)
@@ -1378,7 +1427,7 @@ func (c *Client) doBytes(method, path string) ([]byte, error) {
 	}
 	res, err := c.http.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("agent unreachable: %w", err)
+		return nil, c.unreachable(err)
 	}
 	defer res.Body.Close()
 	b, err := io.ReadAll(res.Body)

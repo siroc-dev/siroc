@@ -30,6 +30,7 @@ func systemLogCatalog() []systemLogSpec {
 		{ID: "ufw", Group: "server", Title: "UFW", Path: "/var/log/ufw.log", Kind: "file"},
 		{ID: "clamav", Group: "server", Title: "ClamAV", Path: "/var/log/clamav/clamav.log", Kind: "file"},
 
+		{ID: "ssh-login", Group: "ssh", Title: "SSH logins", Kind: "logins"},
 		{ID: "ssh-auth", Group: "ssh", Title: "auth.log", Path: "/var/log/auth.log", Kind: "file"},
 		{ID: "ssh-secure", Group: "ssh", Title: "secure", Path: "/var/log/secure", Kind: "file"},
 		{ID: "ssh-last", Group: "ssh", Title: "Recent logins", Kind: "command"},

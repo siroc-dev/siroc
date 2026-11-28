@@ -59,6 +59,9 @@ func SystemLogs(id, group string, max int) *rpc.SystemLogResp {
 	if size > 0 {
 		current.Size = size
 	}
+	if current.Kind == "logins" && strings.TrimSpace(content) == "" && err == nil {
+		out.Message = "No SSH login records yet."
+	}
 	out.Content = content
 	out.Truncated = trunc
 	out.Entries = ParseSystemLogEntries(current.ID, current.Kind, content)
@@ -101,6 +104,9 @@ func describeLog(s systemLogSpec) rpc.SystemLogFile {
 	case "journal":
 		row.Exists = journalUnitKnown(s.Unit)
 		row.Path = "journal:" + s.Unit
+	case "logins":
+		row.Exists = sshLoginSourceExists()
+		row.Path = "ssh logins"
 	case "command":
 		row.Exists = true
 		row.Path = "command:last"
@@ -125,6 +131,9 @@ func readSystemLog(file rpc.SystemLogFile, max int) (string, int64, bool, error)
 	switch spec.Kind {
 	case "journal":
 		text, err := readJournal(spec.Unit, 400)
+		return text, int64(len(text)), false, err
+	case "logins":
+		text, err := readSSHLogins()
 		return text, int64(len(text)), false, err
 	case "command":
 		text, err := readLast(80)
@@ -153,6 +162,42 @@ func readJournal(unit string, lines int) (string, error) {
 		return "", err
 	}
 	return text, nil
+}
+
+func sshLoginSourceExists() bool {
+	if journalUnitKnown("ssh") || journalUnitKnown("sshd") {
+		return true
+	}
+	for _, p := range []string{"/var/log/auth.log", "/var/log/secure"} {
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			return true
+		}
+	}
+	return false
+}
+
+func readSSHLogins() (string, error) {
+	for _, unit := range []string{"ssh", "sshd"} {
+		text, err := readJournal(unit, 800)
+		if err != nil && strings.TrimSpace(text) == "" {
+			continue
+		}
+		filtered := FilterSSHLogins(text)
+		if strings.TrimSpace(filtered) != "" {
+			return filtered, nil
+		}
+	}
+	var parts []string
+	for _, path := range []string{"/var/log/auth.log", "/var/log/secure"} {
+		text, _, _, err := ReadTail(path, 256<<10)
+		if err != nil {
+			continue
+		}
+		if filtered := FilterSSHLogins(text); strings.TrimSpace(filtered) != "" {
+			parts = append(parts, filtered)
+		}
+	}
+	return strings.TrimSpace(strings.Join(parts, "\n")), nil
 }
 
 func readLast(n int) (string, error) {
