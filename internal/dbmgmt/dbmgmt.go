@@ -140,11 +140,35 @@ func (m *Manager) SetAccess(req rpc.DBAccessReq) error {
 		}
 		names = append(names, name)
 	}
+	drop := HostsToDrop(old, hosts)
+	if err := mysqlExec(strings.Join(AccessSQL(req.DBUser, req.Password, names, hosts, req.CanCreate), "\n")); err != nil {
+		return err
+	}
+	ignore := map[string]map[string]bool{}
+	if len(drop) > 0 {
+		ignore[req.DBUser] = map[string]bool{}
+		for _, host := range drop {
+			ignore[req.DBUser][host] = true
+		}
+	}
+	accounts, err := mysqlAccounts()
+	if err != nil {
+		return err
+	}
+	for _, host := range hosts {
+		accounts[req.DBUser] = append(accounts[req.DBUser], host)
+	}
+	if err := m.repairDefiners(accounts, ignore); err != nil {
+		return err
+	}
+	if len(drop) == 0 {
+		return nil
+	}
 	var parts []string
-	for _, host := range HostsToDrop(old, hosts) {
+	for _, host := range drop {
 		parts = append(parts, DropUserSQL(req.DBUser, host))
 	}
-	parts = append(parts, AccessSQL(req.DBUser, req.Password, names, hosts, req.CanCreate)...)
+	parts = append(parts, "FLUSH PRIVILEGES;")
 	return mysqlExec(strings.Join(parts, "\n"))
 }
 

@@ -179,6 +179,9 @@ func main() {
 	softMgr := &software.Manager{}
 	hostMgr := &hosting.Manager{HomeRoot: cfg.HomeRoot, NginxSites: cfg.NginxSites, ApacheSites: cfg.ApacheSites}
 	dbMgr := &dbmgmt.Manager{}
+	if err := dbMgr.RepairDefiners(); err != nil {
+		log.Printf("database definers: %v", err)
+	}
 	secMgr := &security.Manager{HomeRoot: cfg.HomeRoot}
 	mon := &monitoring.Collector{}
 	mon.StartDisk()
