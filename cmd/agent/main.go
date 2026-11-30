@@ -162,7 +162,6 @@ func main() {
 	}
 
 	cfg := config.Load()
-	releaseMistakenCertJob()
 	sockDir := filepath.Dir(cfg.SocketPath)
 	if err := os.MkdirAll(sockDir, 0750); err != nil {
 		log.Fatal(err)
@@ -208,7 +207,6 @@ func main() {
 	if err := software.InstallSSLRenew(); err != nil {
 		log.Printf("ssl renew cron: %v", err)
 	}
-	maintainPanelCert()
 	if err := osupdate.InstallTimer(); err != nil {
 		log.Printf("os update timer: %v", err)
 	}
@@ -1986,6 +1984,7 @@ func main() {
 	}()
 
 	log.Printf("siroc-agent listening on %s", cfg.SocketPath)
+	maintainPanelCertAsync()
 	if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
 		log.Fatal(err)
 	}

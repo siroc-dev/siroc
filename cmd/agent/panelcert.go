@@ -93,6 +93,17 @@ func releaseMistakenCertJob() {
 	_ = exec.CommandContext(ctx, "systemctl", "stop", "siroc-panel-cert.service").Run()
 }
 
+// maintainPanelCertAsync waits until this process is listening, then fixes the
+// renewal units. systemctl during startup deadlocks the agent's own restart
+// and the panel reports that the agent is not running.
+func maintainPanelCertAsync() {
+	go func() {
+		time.Sleep(2 * time.Second)
+		releaseMistakenCertJob()
+		maintainPanelCert()
+	}()
+}
+
 // maintainPanelCert rewrites the renewal timer so it runs siroc-panel.
 // It does not start the oneshot. apt's service restart would wait for that job.
 func maintainPanelCert() {
