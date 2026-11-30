@@ -214,10 +214,12 @@ func obtain(ip string, paths Paths) error {
 	if err != nil {
 		return fmt.Errorf("Let's Encrypt: %w", err)
 	}
-	if err := writeFile(paths.CertFile, res.Certificate, 0644); err != nil {
+	// The running panel reloads when the certificate file changes, so the key
+	// has to be in place first.
+	if err := writeFile(paths.KeyFile, res.PrivateKey, 0640); err != nil {
 		return err
 	}
-	if err := writeFile(paths.KeyFile, res.PrivateKey, 0640); err != nil {
+	if err := writeFile(paths.CertFile, res.Certificate, 0644); err != nil {
 		return err
 	}
 	matchDataOwner(paths.DataDir, paths.CertFile, paths.KeyFile)

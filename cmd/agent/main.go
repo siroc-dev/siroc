@@ -119,6 +119,21 @@ func main() {
 				log.Fatal(err)
 			}
 			return
+		case "issue-cert":
+			if os.Geteuid() != 0 {
+				log.Fatal("siroc-agent must run as root")
+			}
+			out, err := issuePanelCertOpt(rpc.PanelCertReq{}, false)
+			if out.Message != "" {
+				fmt.Println(out.Message)
+			}
+			if out.NotAfter != "" {
+				fmt.Printf("certificate for %s expires %s\n", out.IP, out.NotAfter)
+			}
+			if err != nil {
+				log.Fatal(err)
+			}
+			return
 		}
 	}
 	if os.Geteuid() != 0 {
@@ -147,6 +162,7 @@ func main() {
 	}
 
 	cfg := config.Load()
+	releaseMistakenCertJob()
 	sockDir := filepath.Dir(cfg.SocketPath)
 	if err := os.MkdirAll(sockDir, 0750); err != nil {
 		log.Fatal(err)
@@ -192,6 +208,7 @@ func main() {
 	if err := software.InstallSSLRenew(); err != nil {
 		log.Printf("ssl renew cron: %v", err)
 	}
+	maintainPanelCert()
 	if err := osupdate.InstallTimer(); err != nil {
 		log.Printf("os update timer: %v", err)
 	}

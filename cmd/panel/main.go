@@ -86,8 +86,12 @@ func runIssueCert() error {
 		fmt.Println("TLS is off. Skipping the panel certificate.")
 		return nil
 	}
-	if err := panelcert.InstallRenewTimer(cfg.DataDir); err != nil {
-		fmt.Fprintf(os.Stderr, "certificate renewal timer: %s\n", err)
+	// A renewal started by systemd must not call systemctl. The restart job
+	// waits for this process, and systemctl waits for that job.
+	if os.Getenv("INVOCATION_ID") == "" {
+		if err := panelcert.InstallRenewTimer(cfg.DataDir); err != nil {
+			fmt.Fprintf(os.Stderr, "certificate renewal timer: %s\n", err)
+		}
 	}
 	st, err := panelcert.Ensure("", panelcert.Paths{DataDir: cfg.DataDir, CertFile: cfg.TLSCert, KeyFile: cfg.TLSKey})
 	if st.Message != "" {

@@ -80,8 +80,55 @@ func TestRenewUnits(t *testing.T) {
 	if !strings.Contains(service, "Environment=SIROC_DATA_DIR=/siroc/data") || !strings.Contains(service, "ExecStart=/siroc/bin/siroc-panel issue-cert") {
 		t.Fatal(service)
 	}
-	if !strings.Contains(RenewTimer(), "OnCalendar=daily") {
-		t.Fatal(RenewTimer())
+	if !strings.Contains(service, "TimeoutStartSec=10min") || !strings.Contains(service, "TimeoutStopSec=20s") || !strings.Contains(service, "Wants=network-online.target") {
+		t.Fatal(service)
+	}
+	if !strings.Contains(NeedRestartConf(), "siroc-panel-cert\\.service") {
+		t.Fatal(NeedRestartConf())
+	}
+	timer := RenewTimer()
+	if !strings.Contains(timer, "OnCalendar=*-*-* 03,15:17:00") || !strings.Contains(timer, "Persistent=true") {
+		t.Fatal(timer)
+	}
+}
+
+func TestPanelCommandUsesPanelBinary(t *testing.T) {
+	got, err := PanelCommand("/siroc/bin/siroc-agent", func(path string) bool {
+		return path == "/siroc/bin/siroc-agent" || path == "/siroc/bin/siroc-panel"
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "/siroc/bin/siroc-panel" {
+		t.Fatalf("timer binary %s", got)
+	}
+	got, err = PanelCommand("/usr/local/bin/siroc-panel", func(path string) bool {
+		return path == "/usr/local/bin/siroc-panel"
+	})
+	if err != nil || got != "/usr/local/bin/siroc-panel" {
+		t.Fatalf("self: %s %v", got, err)
+	}
+	got, err = PanelCommand("/opt/apps/siroc-agent", func(path string) bool {
+		return path == "/siroc/bin/siroc-panel"
+	})
+	if err != nil || got != "/siroc/bin/siroc-panel" {
+		t.Fatalf("fallback: %s %v", got, err)
+	}
+	if _, err := PanelCommand("/opt/apps/siroc-agent", func(string) bool { return false }); err == nil {
+		t.Fatal("expected a missing panel binary to be rejected")
+	}
+}
+
+func TestUnitEnv(t *testing.T) {
+	text := "[Service]\nEnvironment=SIROC_DATA_DIR=/srv/panel\nEnvironment=SIROC_TLS=\"0\"\n"
+	if got := UnitEnv(text, "SIROC_DATA_DIR", "/siroc/data"); got != "/srv/panel" {
+		t.Fatal(got)
+	}
+	if got := UnitEnv(text, "SIROC_TLS", "1"); got != "0" {
+		t.Fatal(got)
+	}
+	if got := UnitEnv(text, "SIROC_LISTEN", ":8443"); got != ":8443" {
+		t.Fatal(got)
 	}
 }
 
