@@ -27,7 +27,8 @@ const (
 var nginxModMu sync.Mutex
 
 // EnsureNginxModules configures the core thread pool and builds ngx_http_lua_module
-// for the installed Nginx. The VOD module is included only when it is enabled.
+// for the installed Nginx. The VOD module is included only when it is enabled,
+// and then it is the latest commit on the module repository.
 func EnsureNginxModules() error {
 	nginxModMu.Lock()
 	defer nginxModMu.Unlock()
@@ -41,10 +42,14 @@ func EnsureNginxModules() error {
 	if err != nil {
 		return err
 	}
-	stamp := nginxModuleStampFor(ver)
+	vodToken, vodCommit, err := resolveVodSource()
+	if err != nil {
+		return err
+	}
+	stamp := nginxModuleStampFor(ver, vodToken)
 	rebuilt := false
 	if nginxModuleABIMismatch() || !nginxModulesReady(stamp) {
-		if err := buildNginxModules(ver); err != nil {
+		if err := buildNginxModules(ver, vodCommit); err != nil {
 			return err
 		}
 		rebuilt = true
@@ -101,13 +106,29 @@ func nginxModuleStamp() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return nginxModuleStampFor(ver), nil
+	vodToken, _, err := resolveVodSource()
+	if err != nil {
+		return "", err
+	}
+	return nginxModuleStampFor(ver, vodToken), nil
 }
 
-func nginxModuleStampFor(ver string) string {
-	vod := vodChoiceOff
-	if vodEnabled() {
-		vod = vodModuleStamp()
+// resolveVodSource asks git for the nginx-vod-module commit to build.
+// VOD that is turned off does not contact the repository.
+func resolveVodSource() (token, commit string, err error) {
+	if !vodEnabled() {
+		return vodChoiceOff, "", nil
+	}
+	commit, err = vodHeadCommit()
+	if err != nil {
+		return "", "", err
+	}
+	return vodModuleStamp(commit), commit, nil
+}
+
+func nginxModuleStampFor(ver, vod string) string {
+	if vod == "" {
+		vod = vodChoiceOff
 	}
 	return ver + " vod=" + vod + " lua=" + luaVersion + " ndk=" + ndkVersion + " cc=" + vodCompilerOpt(cpuFlags())
 }
@@ -160,11 +181,19 @@ func RecoverNginxModules() error {
 	if _, err := exec.LookPath("nginx"); err != nil {
 		return nil
 	}
+	staleABI := nginxModuleABIMismatch()
 	stamp, err := nginxModuleStamp()
 	if err != nil {
-		return err
+		if !staleABI {
+			return err
+		}
+		if err := suspendSirocNginxHooks(); err != nil {
+			return err
+		}
+		_ = os.Remove(nginxModStamp)
+		startNginxIfConfigured()
+		return scheduleNginxModuleBuild()
 	}
-	staleABI := nginxModuleABIMismatch()
 	if !staleABI && nginxModulesReady(stamp) {
 		return nil
 	}
@@ -280,7 +309,7 @@ func nginxModulesReady(stamp string) bool {
 		}
 	}
 	if vodEnabled() {
-		if stampVod(saved) != vodModuleStamp() {
+		if stampVod(saved) != stampVod(stamp) {
 			return false
 		}
 		if _, err := os.Stat(vodModuleFile()); err != nil {
@@ -456,7 +485,7 @@ func nginxConfigTest() error {
 	return nil
 }
 
-func buildNginxModules(ver string) error {
+func buildNginxModules(ver, vodCommit string) error {
 	if err := aptInstall("build-essential", "libpcre2-dev", "zlib1g-dev", "libssl-dev", "wget", "ca-certificates", "curl", "libluajit-5.1-dev"); err != nil {
 		return err
 	}
@@ -470,13 +499,16 @@ func buildNginxModules(ver string) error {
 	}
 	defer os.RemoveAll(nginxBuildDir)
 	withVod := vodEnabled()
+	if withVod && !validVodCommit(vodCommit) {
+		return fmt.Errorf("nginx-vod-module commit is missing")
+	}
 	sources := []struct{ url, dir string }{
 		{"https://nginx.org/download/nginx-" + ver + ".tar.gz", "nginx"},
 		{"https://github.com/vision5/ngx_devel_kit/archive/refs/tags/" + ndkVersion + ".tar.gz", "ndk"},
 		{"https://github.com/openresty/lua-nginx-module/archive/refs/tags/" + luaVersion + ".tar.gz", "lua"},
 	}
 	if withVod {
-		sources = append(sources, struct{ url, dir string }{vodModuleArchive(), "vod"})
+		sources = append(sources, struct{ url, dir string }{vodModuleArchive(vodCommit), "vod"})
 	}
 	for _, src := range sources {
 		if err := fetchTar(src.url, filepath.Join(nginxBuildDir, src.dir)); err != nil {
