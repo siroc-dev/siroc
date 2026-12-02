@@ -91,19 +91,14 @@ func (m *Manager) FirewallEnable(enable bool) error {
 }
 
 func (m *Manager) FirewallAdd(req rpc.FirewallRuleReq) error {
+	req.Action = strings.TrimSpace(req.Action)
+	req.Port = strings.TrimSpace(req.Port)
+	req.Proto = strings.TrimSpace(req.Proto)
+	req.Source = strings.TrimSpace(req.Source)
 	if err := validateRule(req); err != nil {
 		return err
 	}
-	args := []string{req.Action}
-	if req.Source != "" {
-		args = append(args, "from", req.Source, "to", "any")
-	}
-	spec := req.Port
-	if req.Proto != "" && req.Proto != "any" {
-		spec = req.Port + "/" + req.Proto
-	}
-	args = append(args, spec)
-	out, err := exec.Command("ufw", args...).CombinedOutput()
+	out, err := exec.Command("ufw", ufwRuleArgs(req)...).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("ufw: %s", strings.TrimSpace(string(out)))
 	}
