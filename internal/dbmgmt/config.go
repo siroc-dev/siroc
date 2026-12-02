@@ -225,15 +225,9 @@ func loadMySQLTimezones(engine string) error {
 			return fmt.Errorf("start the database before setting a named timezone: %w", err)
 		}
 	}
-	bin := ""
-	for _, name := range []string{"mysql_tzinfo_to_sql", "mariadb-tzinfo-to-sql"} {
-		if p, err := exec.LookPath(name); err == nil {
-			bin = p
-			break
-		}
-	}
-	if bin == "" {
-		return fmt.Errorf("mysql_tzinfo_to_sql is not installed")
+	bin, err := ensureTzinfoBin(engine)
+	if err != nil {
+		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()

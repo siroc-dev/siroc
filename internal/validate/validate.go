@@ -18,6 +18,9 @@ var (
 	userRe   = regexp.MustCompile(`^[a-z][a-z0-9_-]{2,31}$`)
 	domainRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$`)
 	dbRe     = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_]{2,63}$`)
+	// access_log off is the only form a rewrite may use. A path would write
+	// outside the site log the panel manages.
+	accessLogOffRe = regexp.MustCompile(`access_log\s+off\b\s*;?`)
 )
 
 var reservedUsers = map[string]struct{}{
@@ -464,11 +467,15 @@ func nginxRewriteLines(raw string) ([]string, error) {
 			continue
 		}
 		low := strings.ToLower(line)
+		low = accessLogOffRe.ReplaceAllString(low, " ")
+		if strings.Contains(low, "access_log") {
+			return nil, fmt.Errorf("nginx rewrite can only use access_log off")
+		}
 		for _, bad := range []string{
 			"include ", "proxy_pass", "fastcgi_", "uwsgi_", "scgi_", "grpc_",
 			"memcached_", "mirror ", "dav_", "perl", "js_", "load_module",
 			"ssl_certificate", "listen ", "server_name",
-			"access_log", "error_log", "client_body", "stub_status", "auth_basic",
+			"error_log", "client_body", "stub_status", "auth_basic",
 			"http ", "server ", "upstream ", "map ",
 		} {
 			if strings.Contains(low, bad) {

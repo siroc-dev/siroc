@@ -182,7 +182,7 @@ func cmakeSQL(engine, src, prefix string) error {
 
 func linkSQLBins(engine string) {
 	binDir := filepath.Join(sqlPrefix(engine), "bin")
-	names := []string{"mysql", "mysqld", "mysqladmin", "mysqldump", "mariadb", "mariadbd", "mariadb-admin", "mariadb-dump"}
+	names := []string{"mysql", "mysqld", "mysqladmin", "mysqldump", "mariadb", "mariadbd", "mariadb-admin", "mariadb-dump", "mysql_tzinfo_to_sql", "mariadb-tzinfo-to-sql"}
 	for _, name := range names {
 		src := filepath.Join(binDir, name)
 		if _, err := os.Stat(src); err != nil {

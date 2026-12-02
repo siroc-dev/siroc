@@ -34,6 +34,21 @@ func TestSplitNginxRewrite(t *testing.T) {
 	if _, err := NginxSnippet("location / {\n    alias ../etc/;\n}\n"); err == nil {
 		t.Fatal("dotdot alias should be rejected")
 	}
+
+	raw = "location ^~ /health/ {\n    access_log off;\n}\nlocation /status { access_log off; }\n"
+	server, inner, skip, err = SplitNginxRewrite(raw)
+	if err != nil || skip || inner != "" {
+		t.Fatalf("access off server=%q inner=%q skip=%v err=%v", server, inner, skip, err)
+	}
+	if strings.Count(server, "access_log off;") != 2 {
+		t.Fatalf("access off:\n%s", server)
+	}
+	if _, err := NginxSnippet("access_log /tmp/site.log;"); err == nil {
+		t.Fatal("access_log path should be rejected")
+	}
+	if _, err := NginxSnippet("access_log off; access_log /tmp/site.log;"); err == nil {
+		t.Fatal("mixed access_log should be rejected")
+	}
 }
 
 func TestVodRewriteTemplate(t *testing.T) {

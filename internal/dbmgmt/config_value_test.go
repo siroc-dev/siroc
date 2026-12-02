@@ -34,3 +34,37 @@ func TestNormalizeDBTimezone(t *testing.T) {
 		t.Fatal("UTC is a named zone")
 	}
 }
+
+func TestTzinfoClientPackage(t *testing.T) {
+	if got := tzinfoClientPackage("mariadb", true, false, false); got != "mariadb-client" {
+		t.Fatalf("mariadb: %q", got)
+	}
+	if got := tzinfoClientPackage("mysql", false, true, true); got != "mysql-community-client" {
+		t.Fatalf("community: %q", got)
+	}
+	if got := tzinfoClientPackage("mysql", false, false, true); got != "mysql-client" {
+		t.Fatalf("distro: %q", got)
+	}
+	if got := tzinfoClientPackage("mariadb", false, false, false); got != "" {
+		t.Fatalf("source build should not apt-install: %q", got)
+	}
+}
+
+func TestTzinfoSearchPaths(t *testing.T) {
+	paths := tzinfoSearchPaths("mariadb")
+	want := map[string]bool{
+		"/usr/bin/mariadb-tzinfo-to-sql":                 false,
+		"/opt/siroc/db/mariadb/bin/mysql_tzinfo_to_sql":  false,
+		"/opt/siroc/db/mysql/bin/mariadb-tzinfo-to-sql":  false,
+	}
+	for _, p := range paths {
+		if _, ok := want[p]; ok {
+			want[p] = true
+		}
+	}
+	for p, ok := range want {
+		if !ok {
+			t.Fatalf("missing %s in %v", p, paths)
+		}
+	}
+}
