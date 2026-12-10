@@ -1958,6 +1958,14 @@ func main() {
 		}
 		writeJSON(w, http.StatusOK, out)
 	})
+	r.Post("/pma/root", func(w http.ResponseWriter, _ *http.Request) {
+		out, err := pma.RootSignon()
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, out)
+	})
 
 	ln, err := net.Listen("unix", cfg.SocketPath)
 	if err != nil {

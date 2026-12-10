@@ -86,6 +86,7 @@ export function Databases() {
   const [ready, setReady] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
   const [logToken, setLogToken] = useState(0);
+  const [pmaRootBusy, setPmaRootBusy] = useState(false);
 
   async function load() {
     const [a, d, e] = await Promise.all([
@@ -412,6 +413,18 @@ export function Databases() {
         input.click();
       },
     });
+  }
+
+  async function openRootPhpMyAdmin() {
+    setPmaRootBusy(true);
+    try {
+      const out = await api.post<{ url: string }>("/api/databases/phpmyadmin/root");
+      window.open(out.url, "_blank", "noopener");
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : "phpMyAdmin failed");
+    } finally {
+      setPmaRootBusy(false);
+    }
   }
 
   async function applyConfig() {
@@ -747,6 +760,15 @@ export function Databases() {
           </Typography.Text>
         </div>
         <Space>
+          {admin ? (
+            <Button
+              disabled={!engine}
+              loading={pmaRootBusy}
+              onClick={() => void openRootPhpMyAdmin()}
+            >
+              phpMyAdmin (root)
+            </Button>
+          ) : null}
           <Button icon={<ReloadOutlined />} disabled={!engine} loading={syncBusy} onClick={() => void syncDatabases()}>
             Sync
           </Button>

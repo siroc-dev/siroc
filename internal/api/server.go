@@ -230,6 +230,7 @@ func (s *Server) Router() http.Handler {
 		r.Get("/api/databases/{id}/password", s.showDatabasePassword)
 		r.Put("/api/databases/{id}/password", s.setDatabasePassword)
 		r.Get("/api/databases/engine", s.dbEngine)
+		r.Post("/api/databases/phpmyadmin/root", s.pmaRoot)
 		r.Post("/api/databases/{id}/phpmyadmin", s.pmaAutologin)
 		r.Get("/api/databases/{id}/export", s.exportDatabase)
 		r.Post("/api/databases/{id}/import", s.importDatabase)

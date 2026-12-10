@@ -1271,6 +1271,12 @@ func (c *Client) PMAEnsure() error {
 	return c.do(http.MethodPost, "/pma/ensure", map[string]any{}, nil)
 }
 
+func (c *Client) PMARoot() (*PMASignonResp, error) {
+	var out PMASignonResp
+	err := c.do(http.MethodPost, "/pma/root", map[string]any{}, &out)
+	return &out, err
+}
+
 func (c *Client) DBSizes() (map[string]int64, error) {
 	var out map[string]int64
 	err := c.do(http.MethodGet, "/db/sizes", nil, &out)
