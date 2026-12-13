@@ -31,6 +31,7 @@
         <p class="lead">Features added and bugs fixed in each release. Upgrade with the versioned package URL so the checksum matches the file you download.</p>
 
         <nav class="doc-toc">
+          <a href="#v0.3.61">0.3.61</a>
           <a href="#v0.3.60">0.3.60</a>
           <a href="#v0.3.59">0.3.59</a>
           <a href="#v0.3.58">0.3.58</a>
@@ -170,6 +171,18 @@
           <a href="#v0.2.5">0.2.5</a>
           <a href="#v0.2.4">0.2.4</a>
         </nav>
+
+        <section class="release" id="v0.3.61">
+          <h2><a href="#v0.3.61">0.3.61</a></h2>
+          <h3 class="kind">Features</h3>
+          <ul>
+            <li>A backup writes its working archive on the disk with the most free space, in a siroc-tmp directory. Restore extraction and an uploaded restore archive use that directory too. If it cannot be created, the job uses /var/backups/siroc/.work.</li>
+          </ul>
+          <h3 class="kind fix">Fixes</h3>
+          <ul>
+            <li>A backup continues when a live site changes a file while it is being read. The archive is kept. Other archive errors still stop the job.</li>
+          </ul>
+        </section>
 
         <section class="release" id="v0.3.60">
           <h2><a href="#v0.3.60">0.3.60</a></h2>

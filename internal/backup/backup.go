@@ -52,7 +52,9 @@ func Run(req rpc.BackupReq) (*rpc.BackupResp, error) {
 	}
 	now := time.Now()
 	stamp := now.UTC().Format("20060102-150405")
-	stage := filepath.Join("/var/backups/siroc", ".work", req.Username+"-"+stamp)
+	work := workDir()
+	log.Printf("backup: %s temp %s", req.Username, work)
+	stage := filepath.Join(work, req.Username+"-"+stamp)
 	meta := filepath.Join(stage, "siroc-meta")
 	if err := os.MkdirAll(filepath.Join(meta, "dumps"), 0750); err != nil {
 		return nil, err
@@ -92,18 +94,30 @@ func Run(req rpc.BackupReq) (*rpc.BackupResp, error) {
 	}
 	writeCrontab(ctx, req.Username, filepath.Join(meta, "crontab"))
 	copySiteCerts(man.Sites, filepath.Join(meta, "ssl"))
-	archive := filepath.Join("/var/backups/siroc", ".work", req.Username+"-"+stamp+".tar.gz")
+	archive := filepath.Join(work, req.Username+"-"+stamp+".tar.gz")
 	defer os.Remove(archive)
 	args := []string{"-czf", archive, "-C", "/home", req.Username, "-C", stage, "siroc-meta"}
 	if out, err := cmdOut(ctx, "tar", args...); err != nil {
 		if errors.Is(err, errCancelled) {
 			return nil, err
 		}
-		return nil, fmt.Errorf("archive: %s", strings.TrimSpace(string(out)))
+		code := -1
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			code = ee.ExitCode()
+		}
+		// A live site changes while tar reads it. Exit 1 still wrote the archive.
+		if !tarChangedOK(code, out) {
+			return nil, fmt.Errorf("archive: %s", strings.TrimSpace(string(out)))
+		}
+		log.Printf("backup: %s continued after files changed while reading", req.Username)
 	}
 	fi, err := os.Stat(archive)
 	if err != nil {
 		return nil, err
+	}
+	if fi.Size() == 0 {
+		return nil, fmt.Errorf("archive: empty archive")
 	}
 	stampName := filepath.Base(archive)
 	folder, remoteFile := WeekRemote(layout, now, req.Username, stampName)
@@ -295,7 +309,7 @@ func SaveUpload(name string, r io.Reader) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	dir := "/var/backups/siroc/incoming"
+	dir := filepath.Join(workDir(), "incoming")
 	if err := os.MkdirAll(dir, 0750); err != nil {
 		return "", err
 	}
@@ -479,10 +493,7 @@ func safeHomeDest(home, rel string) (string, error) {
 }
 
 func extractToTemp(src string) (string, error) {
-	if err := os.MkdirAll("/home/tmp", 0750); err != nil {
-		return "", err
-	}
-	tmp := filepath.Join("/home/tmp", fmt.Sprintf("restore-%d", time.Now().UnixNano()))
+	tmp := filepath.Join(workDir(), fmt.Sprintf("restore-%d", time.Now().UnixNano()))
 	if err := extractArchive(src, tmp); err != nil {
 		os.RemoveAll(tmp)
 		return "", err
