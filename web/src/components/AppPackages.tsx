@@ -121,10 +121,17 @@ export function AppPackages({ kind, disabled, busy, packages, scripts, onRun, on
           Run
         </Button>
       </Space.Compact>
-      <Typography.Text type="secondary">
-        {packages.length ? `${packages.length} packages` : "No lockfile yet"}
-        {updatable ? ` · ${updatable} can be updated` : ""}
-      </Typography.Text>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+        <Typography.Text type="secondary">
+          {packages.length ? `${packages.length} packages` : "No lockfile yet"}
+          {updatable ? ` · ${updatable} can be updated` : ""}
+        </Typography.Text>
+        {kind === "composer" ? (
+          <Button size="small" disabled={disabled || busy} onClick={() => void onRun("update")}>
+            {updatable ? `Update ${updatable}` : "Update"}
+          </Button>
+        ) : null}
+      </div>
       <Table
         size="small"
         rowKey="name"

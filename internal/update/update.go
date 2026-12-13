@@ -8,10 +8,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -110,10 +112,17 @@ func CheckApply(channel string) (*rpc.PanelUpdateStatus, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !AutoEnabled() || !st.Available {
-		return st, nil
+	if AutoEnabled() && st.Available {
+		return Apply(channel, "", "")
 	}
-	return Apply(channel, "", "")
+	// A previous hourly run can leave the new files on disk and the old
+	// process running, because that run exits before its restart is armed.
+	if agentRestartDue() {
+		scheduleRestart()
+		st.Restarting = true
+		st.Message = "The installed files are newer than the running panel. Services are restarting."
+	}
+	return st, nil
 }
 
 func Apply(channel, srcURL, srcPath string) (*rpc.PanelUpdateStatus, error) {
@@ -242,9 +251,46 @@ func installFromDir(root string) error {
 
 func scheduleRestart() {
 	_ = exec.Command("systemctl", "reset-failed", "siroc-update-restart.service").Run()
-	cmd := exec.Command("systemd-run", "--unit=siroc-update-restart", "--on-active=2s",
-		"/bin/bash", "-c", "systemctl restart siroc-agent.service; sleep 1; systemctl restart siroc-panel.service")
-	_ = cmd.Start()
+	// The hourly job is a oneshot. It kills leftover children when this
+	// process exits, so systemd-run must be waited on until the timer is armed.
+	cmd := exec.Command("systemd-run",
+		"--unit=siroc-update-restart",
+		"--collect",
+		"--no-block",
+		"--on-active=2s",
+		"/bin/bash", "-c", "systemctl restart siroc-agent.service; sleep 1; systemctl restart siroc-panel.service",
+	)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		log.Printf("schedule panel restart: %s: %v", strings.TrimSpace(string(out)), err)
+	}
+}
+
+func agentRestartDue() bool {
+	out, err := exec.Command("systemctl", "show", "siroc-agent.service", "-p", "MainPID", "--value").Output()
+	if err != nil {
+		return false
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil || pid <= 1 {
+		return false
+	}
+	bin, err := os.Executable()
+	if err != nil || strings.TrimSpace(bin) == "" {
+		return false
+	}
+	if resolved, err := filepath.EvalSymlinks(bin); err == nil && resolved != "" {
+		bin = resolved
+	}
+	bst, err := os.Stat(bin)
+	if err != nil {
+		return false
+	}
+	pst, err := os.Stat("/proc/" + strconv.Itoa(pid))
+	if err != nil {
+		return false
+	}
+	return restartDue(bst.ModTime(), pst.ModTime())
 }
 
 func findPackage(extract string) (string, error) {

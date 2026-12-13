@@ -25,10 +25,21 @@ func TestLoginPageIsARealPasswordForm(t *testing.T) {
 		`autocomplete="current-password"`,
 		`type="submit"`,
 		"invalid credentials",
+		`id="lang-switch"`,
+		`class="lang-switch"`,
+		`position: fixed`,
+		`top: 16px`,
+		`right: 16px`,
+		`id="flag-th"`,
+		`id="flag-zh"`,
+		`id="flag-fr"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("page missing %s", want)
 		}
+	}
+	if strings.Index(body, `id="lang-switch"`) > strings.Index(body, "<form") {
+		t.Fatal("language switch is inside the form")
 	}
 	if strings.Contains(body, "<script") && strings.Index(body, `name="password"`) > strings.Index(body, "<script") {
 		t.Fatal("password field is created by script instead of the document")

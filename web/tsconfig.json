@@ -15,8 +15,12 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
+    "resolveJsonModule": true,
     "baseUrl": ".",
-    "paths": { "@/*": ["src/*"] }
+    "paths": {
+      "@/*": ["src/*"],
+      "@i18n/*": ["../internal/i18n/*"]
+    }
   },
-  "include": ["src"]
+  "include": ["src", "../internal/i18n/*.json"]
 }

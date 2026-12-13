@@ -17,6 +17,7 @@ import { SiteLogs } from "@/components/SiteLogs";
 import { SiteWAFRules } from "@/components/SiteWAFRules";
 import { AccountWAF } from "@/components/AccountWAF";
 import { SiteGit } from "@/components/SiteGit";
+import { SiteComposer } from "@/components/SiteComposer";
 import { SiteSettings, isSiteSection, type SiteOptions, type SiteSection } from "@/components/SiteSettings";
 import { PathPicker } from "@/components/PathPicker";
 import type { FormInstance } from "antd/es/form";
@@ -428,6 +429,7 @@ export function Sites() {
   const [createOpen, setCreateOpen] = useState(false);
   const [logSite, setLogSite] = useState<Site | null>(null);
   const [gitSite, setGitSite] = useState<Site | null>(null);
+  const [composerSite, setComposerSite] = useState<Site | null>(null);
   const [stats, setStats] = useState<Site | null>(null);
   const [statsSrc, setStatsSrc] = useState("");
   const [statsErr, setStatsErr] = useState("");
@@ -625,6 +627,25 @@ export function Sites() {
   function openEdit(s: Site, section: SiteSection = "domain") {
     setSslLog("");
     nav(`/sites/${s.id}/settings?section=${section}`);
+  }
+
+  async function saveComposerRoot(s: Site, path: string) {
+    setBusy(true);
+    try {
+      const st = await api.patch<Site>(`/api/sites/${s.id}`, {
+        options: { ...(s.options || {}), composerRoot: path },
+      });
+      message.success("Composer path saved");
+      if (st?.id) {
+        setSites((cur) => cur.map((row) => (row.id === st.id ? { ...row, ...st } : row)));
+        setComposerSite((cur) => (cur && cur.id === st.id ? { ...cur, ...st } : cur));
+      }
+      await load();
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : "Failed");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function patchSite(body: Record<string, unknown>, ok: string) {
@@ -986,6 +1007,7 @@ export function Sites() {
     if (key === "logs") setLogSite(s);
     if (key === "ssh") nav(`/terminal?user=${encodeURIComponent(s.username)}`);
     if (key === "git") setGitSite(s);
+    if (key === "composer") setComposerSite(s);
     if (key === "stats") openStats(s);
     if (key === "laravel") void openApp(s, "laravel");
     if (key === "wordpress") void openApp(s, "wordpress");
@@ -1135,6 +1157,7 @@ export function Sites() {
                     { key: "open", label: "Open dashboard" },
                     { key: "logs", label: "Logs" },
                     { key: "git", label: "Git deploy" },
+                    { key: "composer", label: "Composer" },
                     { key: "stats", label: "Stats" },
                     { key: "edit", label: "Settings" },
                     { key: "rename", label: "Rename" },
@@ -1154,6 +1177,7 @@ export function Sites() {
                     if (key === "open") nav(`/sites/${s.id}`);
                     if (key === "logs") setLogSite(s);
                     if (key === "git") setGitSite(s);
+                    if (key === "composer") setComposerSite(s);
                     if (key === "stats") openStats(s);
                     if (key === "edit") openEdit(s);
                     if (key === "rename") openRename(s);
@@ -1646,6 +1670,33 @@ export function Sites() {
         destroyOnHidden
       >
         {gitSite ? <SiteGit siteId={gitSite.id} domain={gitSite.domain} username={gitSite.username} docRoot={gitSite.docRoot} /> : null}
+      </Modal>
+
+      <Modal
+        title={composerSite ? `Composer · ${composerSite.domain}` : "Composer"}
+        open={!!composerSite}
+        onCancel={() => setComposerSite(null)}
+        footer={<Button onClick={() => setComposerSite(null)}>Close</Button>}
+        width={1040}
+        destroyOnHidden
+      >
+        {composerSite ? (
+          <SiteComposer
+            site={composerSite}
+            busy={busy}
+            onSavePath={(path) => saveComposerRoot(composerSite, path)}
+            onSSH={() => nav(`/terminal?user=${encodeURIComponent(composerSite.username)}`)}
+            onLaravel={
+              !APP_KINDS.has(composerSite.kind || "") && composerSite.kind !== "proxy" && composerSite.kind !== "nginx"
+                ? () => {
+                    const s = composerSite;
+                    setComposerSite(null);
+                    void openApp(s, "laravel");
+                  }
+                : undefined
+            }
+          />
+        ) : null}
       </Modal>
 
       <Modal

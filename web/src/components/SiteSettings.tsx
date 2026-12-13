@@ -3,7 +3,7 @@ import { Alert, App, Button, Checkbox, Col, Descriptions, Input, InputNumber, Mo
 import { matchNginxRewrite, nginxRewriteBody, NGINX_REWRITE_OPTIONS } from "@/lib/nginxRewrites";
 import { ProxySettings, type ProxySettingsValue } from "@/components/ProxySettings";
 import { cacheDir, cacheFromSaved, cachePayload, cacheSizeBytes, cacheSizeToken, NginxCacheForm, type NginxCacheValue } from "@/components/NginxCache";
-import { AppPackages, type PkgHit, type PkgRow } from "@/components/AppPackages";
+import { SiteComposer } from "@/components/SiteComposer";
 import { api, RequestError } from "@/lib/api";
 import { formatPanelTime } from "@/lib/panelTime";
 import { formatBytes } from "@/lib/usage";
@@ -298,12 +298,6 @@ export function SiteSettings({
   const [phpErrors, setPhpErrors] = useState<"" | "on" | "off">("");
   const [phpDisable, setPhpDisable] = useState("");
   const [phpAccount, setPhpAccount] = useState<SitePHP>({});
-  const [composerPath, setComposerPath] = useState("");
-  const [composerDir, setComposerDir] = useState("");
-  const [composerPkgs, setComposerPkgs] = useState<PkgRow[]>([]);
-  const [hasComposer, setHasComposer] = useState(false);
-  const [composerOut, setComposerOut] = useState("");
-  const [composerBusy, setComposerBusy] = useState(false);
   const [sslInfo, setSslInfo] = useState<CertInfo | null>(null);
   const [certPEM, setCertPEM] = useState("");
   const [keyPEM, setKeyPEM] = useState("");
@@ -397,29 +391,6 @@ export function SiteSettings({
   }, [tab, site.username, kind]);
 
   useEffect(() => {
-    if (tab !== "composer") return;
-    let stop = false;
-    setComposerBusy(true);
-    api
-      .post<{ composerRoot?: string; laravel?: { hasComposer?: boolean; composerPkgs?: PkgRow[] }; output?: string }>(`/api/sites/${site.id}/app`, { action: "packages" })
-      .then((out) => {
-        if (stop) return;
-        setComposerDir(out.composerRoot || "");
-        setHasComposer(!!out.laravel?.hasComposer);
-        setComposerPkgs(out.laravel?.composerPkgs || []);
-      })
-      .catch((err: unknown) => {
-        if (!stop) message.error(err instanceof Error ? err.message : "Could not read composer.json");
-      })
-      .finally(() => {
-        if (!stop) setComposerBusy(false);
-      });
-    return () => {
-      stop = true;
-    };
-  }, [tab, site.id, site.options?.composerRoot, message]);
-
-  useEffect(() => {
     if (tab !== "server") return;
     const path = cache.path.trim();
     let stop = false;
@@ -454,7 +425,6 @@ export function SiteSettings({
     setPhpZone(phpOpt.timezone || "");
     setPhpErrors(phpOpt.displayErrors === true ? "on" : phpOpt.displayErrors === false ? "off" : "");
     setPhpDisable(phpOpt.disableFunctions || "");
-    setComposerPath(o.composerRoot || "");
     setKind(site.kind || "php");
     setProxyPass(site.proxyPass || "");
     setAppCmd(site.appCmd || "");
@@ -583,31 +553,6 @@ export function SiteSettings({
     if (phpErrors === "off") phpOpt.displayErrors = false;
     if (phpDisable.trim()) phpOpt.disableFunctions = phpDisable.trim();
     return onPatch({ phpVersion: php, options: { ...baseOpts(site), php: Object.keys(phpOpt).length ? phpOpt : undefined } }, "PHP saved");
-  }
-
-  async function runComposer(command: string) {
-    setComposerBusy(true);
-    setComposerOut("");
-    try {
-      const out = await api.post<{ composerRoot?: string; output?: string; laravel?: { hasComposer?: boolean; composerPkgs?: PkgRow[] } }>(`/api/sites/${site.id}/app`, {
-        action: "composer",
-        composer: command,
-      });
-      setComposerOut(out.output || "");
-      setHasComposer(!!out.laravel?.hasComposer);
-      setComposerPkgs(out.laravel?.composerPkgs || []);
-      if (out.composerRoot) setComposerDir(out.composerRoot);
-      message.success("Composer finished");
-    } catch (err) {
-      message.error(err instanceof Error ? err.message : "Composer failed");
-    } finally {
-      setComposerBusy(false);
-    }
-  }
-
-  async function searchComposer(query: string): Promise<PkgHit[]> {
-    const out = await api.post<{ pkgHits?: PkgHit[] }>(`/api/sites/${site.id}/app`, { action: "pkg-search", name: "composer", composer: query });
-    return out.pkgHits || [];
   }
 
   async function saveConfig() {
@@ -1252,49 +1197,13 @@ export function SiteSettings({
           ) : null}
 
           {tab === "composer" ? (
-            <>
-              <Typography.Paragraph type="secondary">
-                Composer runs as {site.username}. Leave the directory empty to use the folder above the document root when composer.json is there.
-              </Typography.Paragraph>
-              <Typography.Text type="secondary">composer.json directory</Typography.Text>
-              <Space.Compact style={{ width: "100%", marginTop: 4, marginBottom: 8 }}>
-                <PathPicker
-                  user={site.username || "root"}
-                  relativeTo={site.username ? `/home/${site.username}` : undefined}
-                  value={composerPath}
-                  onChange={setComposerPath}
-                  dirsOnly
-                  placeholder={composerDir || "domains/example.com"}
-                />
-                <Button loading={busy} onClick={() => void saveOpts({ composerRoot: composerPath.trim() }, "Composer path saved")}>
-                  Save path
-                </Button>
-              </Space.Compact>
-              {composerDir ? (
-                <Typography.Paragraph type="secondary" style={{ marginTop: 0 }}>
-                  Using {composerDir}
-                </Typography.Paragraph>
-              ) : null}
-              {hasComposer ? (
-                <AppPackages
-                  kind="composer"
-                  busy={composerBusy}
-                  packages={composerPkgs}
-                  onRun={runComposer}
-                  onSearch={searchComposer}
-                  onUpdate={(name) => void runComposer(`update ${name}`)}
-                />
-              ) : (
-                <Typography.Paragraph>No composer.json in this directory.</Typography.Paragraph>
-              )}
-              {composerOut ? <pre className="cmd-out">{composerOut}</pre> : null}
-              <Space wrap>
-                <Button onClick={onSSH}>Open SSH</Button>
-                {phpSite ? (
-                  <Button onClick={onLaravel}>Laravel tools</Button>
-                ) : null}
-              </Space>
-            </>
+            <SiteComposer
+              site={site}
+              busy={busy}
+              onSavePath={(path) => saveOpts({ composerRoot: path }, "Composer path saved")}
+              onSSH={onSSH}
+              onLaravel={phpSite ? onLaravel : undefined}
+            />
           ) : null}
 
           {tab === "redirect" ? (

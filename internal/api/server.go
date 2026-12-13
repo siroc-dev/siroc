@@ -70,6 +70,8 @@ func (s *Server) Router() http.Handler {
 	r.Get("/api/brand", s.getBrand)
 	r.Get("/brand/logo", s.serveBrandFile("logo"))
 	r.Get("/brand/favicon", s.serveBrandFile("favicon"))
+	r.Get("/api/i18n", s.listI18n)
+	r.Get("/api/i18n/{code}", s.getI18n)
 
 	r.Group(func(r chi.Router) {
 		r.Use(s.requireAuth)
@@ -312,6 +314,10 @@ func (s *Server) Router() http.Handler {
 		r.Post("/api/settings/certificate", s.issuePanelCertificate)
 		r.Post("/api/settings/brand/{kind}", s.uploadBrand)
 		r.Delete("/api/settings/brand/{kind}", s.deleteBrand)
+		r.Put("/api/settings/i18n/default", s.putI18nDefault)
+		r.Get("/api/settings/i18n/template", s.i18nTemplate)
+		r.Post("/api/settings/i18n", s.uploadI18n)
+		r.Delete("/api/settings/i18n/{code}", s.deleteI18n)
 		r.Get("/api/settings/services", s.listPanelServices)
 		r.Put("/api/settings/services/monitor", s.putServiceMonitor)
 	})

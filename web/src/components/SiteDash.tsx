@@ -3,6 +3,7 @@ import {
   CloudDownloadOutlined,
   CloudServerOutlined,
   CodeOutlined,
+  CodeSandboxOutlined,
   DatabaseOutlined,
   FileTextOutlined,
   FolderOutlined,
@@ -45,6 +46,7 @@ export type SiteDashAction =
   | "logs"
   | "ssh"
   | "git"
+  | "composer"
   | "stats"
   | "laravel"
   | "wordpress"
@@ -140,11 +142,12 @@ export function SiteDash({
     { key: "logs", title: "Logs", desc: "Access and error logs", icon: <FileTextOutlined />, color: "#fa8c16" },
     { key: "ssh", title: "SSH terminal", desc: `Shell as ${site.username}`, icon: <LaptopOutlined />, color: "#262626" },
     { key: "git", title: "Git", desc: "Force-pull deploy and webhook", icon: <ThunderboltOutlined />, color: "#f5222d" },
+    { key: "composer", title: "Composer", desc: "Packages, require, and update", icon: <CodeSandboxOutlined />, color: "#531dab" },
     { key: "stats", title: "Statistics", desc: "Geo, ASN, AI crawlers, time", icon: <GlobalOutlined />, color: "#2f54eb" },
   ];
   if (phpSite) {
     dev.push(
-      { key: "laravel", title: "Laravel", desc: "Composer, queues, artisan", icon: <CodeOutlined />, color: "#ff4d4f" },
+      { key: "laravel", title: "Laravel", desc: "Queues and artisan", icon: <CodeOutlined />, color: "#ff4d4f" },
       { key: "wordpress", title: "WordPress", desc: "Install and manage WP", icon: <GlobalOutlined />, color: "#1677ff" },
     );
   }

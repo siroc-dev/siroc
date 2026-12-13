@@ -4,31 +4,33 @@ import { Alert, App, Badge, Button, Flex, Form, Input, Layout as AntLayout, Menu
 import { api } from "@/lib/api";
 import { elapsed, jobLabel, type InstallQueue } from "@/lib/jobs";
 import { canUsePath, spaClick } from "@/lib/nav";
+import { LanguageSwitch } from "@/components/LanguageSwitch";
 import { Mark } from "@/components/Mark";
 import { StackPrompt } from "@/components/StackPrompt";
 import { useBrand } from "@/components/ThemeProvider";
+import { useI18n } from "@/lib/i18n";
 
 const { Sider, Content, Header } = AntLayout;
 
 const items = [
-  { key: "/", label: "Dashboard", blurb: "Host load, accounts, and the stack on this machine." },
-  { key: "/accounts", label: "Accounts", blurb: "Linux users, home, and quota." },
-  { key: "/sites", label: "Websites", blurb: "Domains, PHP, and Git deploy." },
-  { key: "/php", label: "PHP", blurb: "FPM pool and php.ini for one account." },
-  { key: "/files", label: "Files", blurb: "Fifty files a page, path jump, preview, rename." },
-  { key: "/terminal", label: "Terminal", blurb: "Shell as the selected account." },
-  { key: "/software", label: "Software", blurb: "Install and the live job log." },
-  { key: "/supervisor", label: "Supervisor", blurb: "Programs, start and stop, and logs." },
-  { key: "/security", label: "Security", blurb: "Firewall, WAF, and Fail2ban whitelist." },
-  { key: "/logs", label: "Logs", blurb: "Clear one file or every log for a site." },
-  { key: "/databases", label: "Databases", blurb: "MySQL users, import, and Redis." },
-  { key: "/backup", label: "Backup", blurb: "Archives, schedules, and rclone." },
-  { key: "/migrate", label: "Migrate", blurb: "Move websites from DirectAdmin and watch each one." },
-  { key: "/tools", label: "System tools", blurb: "DNS, time, disk, RAID, network, services, and NFS." },
-  { key: "/os", label: "OS updates", blurb: "apt update and upgrade. The list is checked every day." },
-  { key: "/settings", label: "Settings", blurb: "Theme and logo." },
-  { key: "/monitoring", label: "Monitoring", blurb: "Load history and alerts." },
-  { key: "/apache", label: "Status", blurb: "Nginx, Apache, PHP-FPM, and the database." },
+  { key: "/", labelKey: "nav.dashboard", blurbKey: "nav.dashboard.blurb" },
+  { key: "/accounts", labelKey: "nav.accounts", blurbKey: "nav.accounts.blurb" },
+  { key: "/sites", labelKey: "nav.sites", blurbKey: "nav.sites.blurb" },
+  { key: "/php", labelKey: "nav.php", blurbKey: "nav.php.blurb" },
+  { key: "/files", labelKey: "nav.files", blurbKey: "nav.files.blurb" },
+  { key: "/terminal", labelKey: "nav.terminal", blurbKey: "nav.terminal.blurb" },
+  { key: "/software", labelKey: "nav.software", blurbKey: "nav.software.blurb" },
+  { key: "/supervisor", labelKey: "nav.supervisor", blurbKey: "nav.supervisor.blurb" },
+  { key: "/security", labelKey: "nav.security", blurbKey: "nav.security.blurb" },
+  { key: "/logs", labelKey: "nav.logs", blurbKey: "nav.logs.blurb" },
+  { key: "/databases", labelKey: "nav.databases", blurbKey: "nav.databases.blurb" },
+  { key: "/backup", labelKey: "nav.backup", blurbKey: "nav.backup.blurb" },
+  { key: "/migrate", labelKey: "nav.migrate", blurbKey: "nav.migrate.blurb" },
+  { key: "/tools", labelKey: "nav.tools", blurbKey: "nav.tools.blurb" },
+  { key: "/os", labelKey: "nav.os", blurbKey: "nav.os.blurb" },
+  { key: "/settings", labelKey: "nav.settings", blurbKey: "nav.settings.blurb" },
+  { key: "/monitoring", labelKey: "nav.monitoring", blurbKey: "nav.monitoring.blurb" },
+  { key: "/apache", labelKey: "nav.status", blurbKey: "nav.status.blurb" },
 ];
 
 export function Layout({
@@ -48,6 +50,8 @@ export function Layout({
   const loc = useLocation();
   const { message } = App.useApp();
   const { brand } = useBrand();
+  const { t } = useI18n();
+  const navItems = items.map((item, index) => ({ ...item, index, label: t(item.labelKey), blurb: t(item.blurbKey) }));
   const [queue, setQueue] = useState<InstallQueue | null>(null);
   const [tick, setTick] = useState(0);
   const [collapsed, setCollapsed] = useState(false);
@@ -89,11 +93,11 @@ export function Layout({
     setPassBusy(true);
     try {
       await api.post("/api/me/password", values);
-      message.success("Password updated");
+      message.success(t("shell.passwordUpdated"));
       setPassOpen(false);
       passForm.resetFields();
     } catch (err) {
-      message.error(err instanceof Error ? err.message : "Failed");
+      message.error(err instanceof Error ? err.message : t("shell.failed"));
     } finally {
       setPassBusy(false);
     }
@@ -110,11 +114,11 @@ export function Layout({
     return [loc.pathname === "/" ? "/" : loc.pathname];
   }, [loc.pathname]);
 
-  const page = items.find((i) => selected[0] === i.key) || { label: loc.pathname.slice(1) || "Dashboard", blurb: "" };
-  const menuItems = items
+  const page = navItems.find((i) => selected[0] === i.key) || { label: loc.pathname.slice(1) || t("nav.dashboard"), blurb: "" };
+  const menuItems = navItems
     .filter((i) => canUsePath(admin, i.key))
     .map((i) => {
-      const n = String(items.indexOf(i) + 1).padStart(2, "0");
+      const n = String(i.index + 1).padStart(2, "0");
       const text =
         i.key === "/software" && installing ? (
           <Badge count={queue?.active || 0} size="small" offset={[8, 0]}>
@@ -153,7 +157,7 @@ export function Layout({
           )}
           {collapsed ? null : (
             <div>
-              <small>Control panel</small>
+              <small>{t("shell.brand")}</small>
               <strong>Siroc</strong>
               {version ? <em>v{version}</em> : null}
             </div>
@@ -178,12 +182,22 @@ export function Layout({
             </div>
             <Flex align="center" gap={8} className="siroc-who">
               <span>{user}</span>
+              <Button
+                className="siroc-ghost"
+                onClick={() => {
+                  localStorage.setItem("siroc.ui", "beta");
+                  window.location.reload();
+                }}
+              >
+                {t("shell.beta")}
+              </Button>
               <Button className="siroc-ghost" onClick={() => setPassOpen(true)}>
-                Password
+                {t("shell.password")}
               </Button>
               <Button className="siroc-ghost" onClick={logout}>
-                Logout
+                {t("shell.logout")}
               </Button>
+              <LanguageSwitch />
             </Flex>
           </Flex>
         </Header>
@@ -194,11 +208,11 @@ export function Layout({
             banner
             message={
               current
-                ? `Installing ${jobLabel(current)}${elapsed(current.startedAt) ? ` · ${elapsed(current.startedAt)}` : ""}`
-                : "Install queue starting…"
+                ? `${t("shell.installing", { name: jobLabel(current) })}${elapsed(current.startedAt) ? ` · ${elapsed(current.startedAt)}` : ""}`
+                : t("shell.installStarting")
             }
             description={
-              <Link to="/software">{waiting ? `${waiting} waiting · view queue` : "in progress · view queue"}</Link>
+              <Link to="/software">{waiting ? t("shell.installWaiting", { count: waiting }) : t("shell.installProgress")}</Link>
             }
             style={{ cursor: "pointer" }}
             action={<span style={{ display: "none" }}>{tick}</span>}
@@ -209,7 +223,7 @@ export function Layout({
         </Content>
       </AntLayout>
       <Modal
-        title="Change password"
+        title={t("shell.changePassword")}
         open={passOpen}
         onCancel={() => {
           setPassOpen(false);
@@ -218,13 +232,14 @@ export function Layout({
         onOk={() => passForm.submit()}
         confirmLoading={passBusy}
         destroyOnHidden
-        okText="Update password"
+        okText={t("shell.updatePassword")}
+        cancelText={t("shell.cancel")}
       >
         <Form form={passForm} layout="vertical" onFinish={changePassword} requiredMark={false} style={{ marginTop: 8 }}>
-          <Form.Item name="current" label="Current password" rules={[{ required: true }]}>
+          <Form.Item name="current" label={t("shell.currentPassword")} rules={[{ required: true }]}>
             <Input.Password autoComplete="current-password" />
           </Form.Item>
-          <Form.Item name="next" label="New password" rules={[{ required: true, min: 8 }]}>
+          <Form.Item name="next" label={t("shell.newPassword")} rules={[{ required: true, min: 8 }]}>
             <Input.Password autoComplete="new-password" />
           </Form.Item>
         </Form>

@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { DesktopOutlined, MoonOutlined, SunOutlined } from "@ant-design/icons";
 import { Alert, App, Button, Card, ColorPicker, Form, Select, Space, Switch, Tag, Typography } from "antd";
+import { LanguageSettings } from "@/components/LanguageSettings";
 import { api } from "@/lib/api";
+import { useI18n } from "@/lib/i18n";
 import { setPanelTimezone } from "@/lib/panelTime";
 import { useBrand } from "@/components/ThemeProvider";
 import { PageSkeleton } from "@/components/PageSkeleton";
@@ -52,6 +54,7 @@ function StyleCard({
 export function Settings() {
   const { message } = App.useApp();
   const { brand, setBrand } = useBrand();
+  const { t } = useI18n();
   const [sys, setSys] = useState<Sys | null>(null);
   const [cert, setCert] = useState<PanelCert | null>(null);
   const [certError, setCertError] = useState("");
@@ -72,7 +75,7 @@ export function Settings() {
       setCert(await api.get<PanelCert>("/api/settings/certificate"));
       setCertError("");
     } catch (err) {
-      setCertError(err instanceof Error ? err.message : "Failed");
+      setCertError(err instanceof Error ? err.message : t("settings.failed"));
     }
   }
 
@@ -88,9 +91,9 @@ export function Settings() {
       const saved = await api.post<PanelCert>("/api/settings/certificate", {});
       setCert(saved);
       setCertError("");
-      message.success(saved.message || "Certificate issued");
+      message.success(saved.message || t("settings.cert.issued"));
     } catch (err) {
-      message.error(err instanceof Error ? err.message : "Failed");
+      message.error(err instanceof Error ? err.message : t("settings.failed"));
     } finally {
       setBusy("");
     }
@@ -107,7 +110,7 @@ export function Settings() {
       });
       setBrand({ ...next, ...saved });
     } catch (err) {
-      message.error(err instanceof Error ? err.message : "Failed");
+      message.error(err instanceof Error ? err.message : t("settings.failed"));
     } finally {
       setBusy("");
     }
@@ -120,9 +123,9 @@ export function Settings() {
       setSys(data);
       tzForm.setFieldsValue({ timezone: data.timezone, ntp: data.ntp });
       setPanelTimezone(data.timezone);
-      message.success(`Timezone is ${data.timezone} · ${data.time}`);
+      message.success(t("settings.timezone.saved", { zone: data.timezone, time: data.time }));
     } catch (err) {
-      message.error(err instanceof Error ? err.message : "Failed");
+      message.error(err instanceof Error ? err.message : t("settings.failed"));
     } finally {
       setBusy("");
     }
@@ -133,9 +136,9 @@ export function Settings() {
     try {
       const saved = await api.upload<Brand>(`/api/settings/brand/${kind}`, file);
       setBrand({ ...brand, ...saved });
-      message.success(kind === "logo" ? "Logo updated" : "Favicon updated");
+      message.success(kind === "logo" ? t("settings.logo.updated") : t("settings.favicon.updated"));
     } catch (err) {
-      message.error(err instanceof Error ? err.message : "Failed");
+      message.error(err instanceof Error ? err.message : t("settings.failed"));
     } finally {
       setBusy("");
     }
@@ -146,9 +149,9 @@ export function Settings() {
     try {
       const saved = await api.delete<Brand>(`/api/settings/brand/${kind}`);
       setBrand({ ...brand, ...saved });
-      message.success("Reset to default");
+      message.success(t("settings.resetDone"));
     } catch (err) {
-      message.error(err instanceof Error ? err.message : "Failed");
+      message.error(err instanceof Error ? err.message : t("settings.failed"));
     } finally {
       setBusy("");
     }
@@ -159,90 +162,90 @@ export function Settings() {
   return (
     <div className="cp-page">
       <Typography.Title level={3} style={{ margin: 0 }}>
-        Settings
+        {t("settings.title")}
       </Typography.Title>
 
-      <Card title="Panel certificate">
+      <Card title={t("settings.cert")}>
         <Typography.Paragraph type="secondary" style={{ marginTop: 0 }}>
-          Let's Encrypt certificate for this server's public IP, registered as ssl@siroc.dev. It lasts about 6 days and renews on its own. Browsers offer to save the sign-in password once this certificate is trusted.
+          {t("settings.cert.help")}
         </Typography.Paragraph>
         {certError ? <Alert type="error" showIcon message={certError} style={{ marginBottom: 16 }} /> : null}
         <Space direction="vertical" size={8}>
           <div>
-            Public IP: {cert?.ip || "—"}
+            {t("settings.cert.ip")}: {cert?.ip || "—"}
             {cert?.letsEncrypt && cert.coversIp ? (
               <Tag color="success" style={{ marginLeft: 8 }}>
-                Trusted
+                {t("settings.cert.trusted")}
               </Tag>
             ) : (
-              <Tag style={{ marginLeft: 8 }}>Not trusted for this IP</Tag>
+              <Tag style={{ marginLeft: 8 }}>{t("settings.cert.untrusted")}</Tag>
             )}
           </div>
-          <div>Email: {cert?.email || "ssl@siroc.dev"}</div>
-          <div>Issuer: {cert?.issuer || "—"}</div>
-          <div>Expires: {cert?.notAfter ? new Date(cert.notAfter).toLocaleString() : "—"}</div>
+          <div>{t("settings.cert.email")}: {cert?.email || "ssl@siroc.dev"}</div>
+          <div>{t("settings.cert.issuer")}: {cert?.issuer || "—"}</div>
+          <div>{t("settings.cert.expires")}: {cert?.notAfter ? new Date(cert.notAfter).toLocaleString() : "—"}</div>
           <Button type="primary" onClick={() => void issueCert()} loading={busy === "cert"}>
-            {cert?.letsEncrypt && cert.coversIp ? "Renew certificate" : "Issue certificate"}
+            {cert?.letsEncrypt && cert.coversIp ? t("settings.cert.renew") : t("settings.cert.issue")}
           </Button>
         </Space>
       </Card>
 
-      <Card title="Server Timezone">
+      <Card title={t("settings.timezone")}>
         <Typography.Paragraph type="secondary" style={{ marginTop: 0 }}>
-          Current time {sys?.time || "—"}. Times in this panel, logs, and cron use this timezone.
+          {t("settings.timezone.help", { time: sys?.time || "—" })}
         </Typography.Paragraph>
         <Form form={tzForm} layout="inline" onFinish={saveTimezone}>
-          <Form.Item name="timezone" label="Timezone">
+          <Form.Item name="timezone" label={t("settings.timezone.label")}>
             <Select
               showSearch
               optionFilterProp="label"
-              placeholder="Search timezone"
+              placeholder={t("settings.timezone.search")}
               style={{ minWidth: 280 }}
               options={timezoneOptions(sys)}
             />
           </Form.Item>
-          <Form.Item name="ntp" label="NTP" valuePropName="checked">
+          <Form.Item name="ntp" label={t("settings.ntp")} valuePropName="checked">
             <Switch />
           </Form.Item>
           <Button type="primary" htmlType="submit" loading={busy === "tz"}>
-            Save
+            {t("settings.save")}
           </Button>
         </Form>
       </Card>
 
-      <Card title="Theme Settings">
+      <Card title={t("settings.theme")}>
         <div className="settings-row">
           <div className="settings-label">
-            <div className="settings-label-title">Theme Style</div>
+            <div className="settings-label-title">{t("settings.theme.style")}</div>
           </div>
           <div>
             <Space size={12}>
               <StyleCard
                 active={brand.themeStyle === "auto"}
                 icon={<DesktopOutlined />}
-                label="Auto"
+                label={t("settings.theme.auto")}
                 onClick={() => saveTheme({ ...brand, themeStyle: "auto" as ThemeStyle })}
               />
               <StyleCard
                 active={brand.themeStyle === "light"}
                 icon={<SunOutlined />}
-                label="Light"
+                label={t("settings.theme.light")}
                 onClick={() => saveTheme({ ...brand, themeStyle: "light" })}
               />
               <StyleCard
                 active={brand.themeStyle === "dark"}
                 icon={<MoonOutlined />}
-                label="Dark"
+                label={t("settings.theme.dark")}
                 onClick={() => saveTheme({ ...brand, themeStyle: "dark" })}
               />
             </Space>
-            <div className="settings-help">Select the interface theme style, affecting the overall light and dark style.</div>
+            <div className="settings-help">{t("settings.theme.styleHelp")}</div>
           </div>
         </div>
 
         <div className="settings-row">
           <div className="settings-label">
-            <div className="settings-label-title">Theme Color</div>
+            <div className="settings-label-title">{t("settings.theme.color")}</div>
           </div>
           <div>
             <Space size={12} wrap>
@@ -263,12 +266,12 @@ export function Settings() {
                     }
                   >
                     <span className="settings-swatch" style={{ background: swatch }} />
-                    <span>{c.label}</span>
+                    <span>{t(`theme.color.${c.id}`)}</span>
                   </button>
                 );
               })}
             </Space>
-            <div className="settings-help">Select a preset theme color scheme or custom color, affecting the overall interface tone.</div>
+            <div className="settings-help">{t("settings.theme.colorHelp")}</div>
             <Space style={{ marginTop: 12 }} wrap>
               {brand.themeColor === "custom" ? (
                 <ColorPicker
@@ -281,21 +284,21 @@ export function Settings() {
                 onClick={() => saveTheme({ ...brand, themeColor: "default", themeCustom: "" })}
                 loading={busy === "theme"}
               >
-                Restore Default
+                {t("settings.theme.restore")}
               </Button>
             </Space>
           </div>
         </div>
       </Card>
 
-      <Card title="Logo Settings">
+      <Card title={t("settings.logoCard")}>
         <div className="settings-row">
           <div className="settings-label">
-            <div className="settings-label-title">Logo</div>
+            <div className="settings-label-title">{t("settings.logo")}</div>
           </div>
           <div>
-            <div className="settings-preview">{brand.hasLogo && brand.logoUrl ? <img src={brand.logoUrl} alt="Logo" /> : <span>S</span>}</div>
-            <div className="settings-help">Will be displayed at the top of the left menu bar (Recommended image size: 32×32px, SVG format recommended).</div>
+            <div className="settings-preview">{brand.hasLogo && brand.logoUrl ? <img src={brand.logoUrl} alt={t("settings.logo")} /> : <span>S</span>}</div>
+            <div className="settings-help">{t("settings.logo.help")}</div>
             <Space style={{ marginTop: 12 }}>
               <input
                 ref={logoInput}
@@ -309,10 +312,10 @@ export function Settings() {
                 }}
               />
               <Button onClick={() => logoInput.current?.click()} loading={busy === "logo"}>
-                Upload Logo
+                {t("settings.logo.upload")}
               </Button>
               <Button onClick={() => resetBrand("logo")} disabled={!brand.hasLogo} loading={busy === "logo"}>
-                Reset Default
+                {t("settings.reset")}
               </Button>
             </Space>
           </div>
@@ -320,13 +323,13 @@ export function Settings() {
 
         <div className="settings-row" style={{ borderBottom: 0, paddingBottom: 0 }}>
           <div className="settings-label">
-            <div className="settings-label-title">Favicon</div>
+            <div className="settings-label-title">{t("settings.favicon")}</div>
           </div>
           <div>
             <div className="settings-preview settings-preview-sm">
-              {brand.hasFavicon && brand.faviconUrl ? <img src={brand.faviconUrl} alt="Favicon" /> : <span>aa</span>}
+              {brand.hasFavicon && brand.faviconUrl ? <img src={brand.faviconUrl} alt={t("settings.favicon")} /> : <span>aa</span>}
             </div>
-            <div className="settings-help">Will be displayed in the browser tab (Recommended image size: 16×16px, ICO, PNG or SVG format recommended).</div>
+            <div className="settings-help">{t("settings.favicon.help")}</div>
             <Space style={{ marginTop: 12 }}>
               <input
                 ref={favInput}
@@ -340,15 +343,17 @@ export function Settings() {
                 }}
               />
               <Button onClick={() => favInput.current?.click()} loading={busy === "favicon"}>
-                Upload Favicon
+                {t("settings.favicon.upload")}
               </Button>
               <Button onClick={() => resetBrand("favicon")} disabled={!brand.hasFavicon} loading={busy === "favicon"}>
-                Reset Default
+                {t("settings.reset")}
               </Button>
             </Space>
           </div>
         </div>
       </Card>
+
+      <LanguageSettings />
     </div>
   );
 }

@@ -29,6 +29,7 @@ After=network-online.target
 
 [Service]
 Type=oneshot
+KillMode=process
 Environment=HOME=/root
 Environment=SIROC_UPDATE_URL=%s
 ExecStart=%s update --apply

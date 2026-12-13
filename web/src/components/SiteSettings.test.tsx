@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { App as AntdApp } from "antd";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "@/lib/api";
 import { setPanelTimezone } from "@/lib/panelTime";
 import { SiteSettings, type SiteSection, type SiteSettingsSite } from "./SiteSettings";
 
@@ -203,5 +204,7 @@ describe("SiteSettings", () => {
     expect(screen.getByText("composer.json directory")).toBeTruthy();
     expect(await screen.findByText("laravel/framework")).toBeTruthy();
     expect(screen.getByPlaceholderText("/home/demo/domains/test.com")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Update" }));
+    expect(api.post).toHaveBeenCalledWith("/api/sites/1/app", { action: "composer", composer: "update" });
   });
 });
