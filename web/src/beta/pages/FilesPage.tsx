@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 
 import { api } from "@/lib/api";
+import { browserDownload } from "@/lib/browserDownload";
 import { formatBytes } from "@/lib/usage";
 import { formatPanelTime } from "@/lib/panelTime";
 import {
@@ -401,12 +402,7 @@ export function FilesPage() {
 
   function download(e: Entry) {
     const q = new URLSearchParams({ user, path: e.path });
-    const a = document.createElement("a");
-    a.href = `/api/files/download?${q.toString()}`;
-    a.download = e.name;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    browserDownload(`/api/files/download?${q.toString()}`);
   }
 
   async function uploadMany(files: File[]) {
@@ -714,12 +710,10 @@ export function FilesPage() {
                                 <Pencil />
                                 Rename
                               </DropdownMenuItem>
-                              {!e.isDir ? (
-                                <DropdownMenuItem onClick={() => download(e)}>
-                                  <Download />
-                                  Download
-                                </DropdownMenuItem>
-                              ) : null}
+                              <DropdownMenuItem onClick={() => download(e)}>
+                                <Download />
+                                Download
+                              </DropdownMenuItem>
                               <DropdownMenuItem onClick={() => openPerm(e)}>
                                 <Lock />
                                 Permissions

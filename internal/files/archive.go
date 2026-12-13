@@ -233,78 +233,169 @@ func (m *Manager) Copy(username, rel, dest string, root bool) error {
 }
 
 func (m *Manager) ServeDownload(w http.ResponseWriter, username, rel string, root bool) error {
-	var abs string
+	var abs, home string
+	var uid, gid int
 	var err error
 	if root {
 		abs, err = resolveRoot(rel)
 	} else {
-		abs, _, _, _, err = m.resolve(username, rel)
+		abs, home, uid, gid, err = m.resolve(username, rel)
 	}
 	if err != nil {
 		return err
+	}
+	name := filepath.Base(abs)
+	if name == "" || name == "." || name == string(filepath.Separator) {
+		name = "download"
 	}
 	st, err := os.Lstat(abs)
 	if err != nil {
+		if !root && permDenied(err) {
+			return m.writeUserFile(w, abs, home, uid, gid, name, -1)
+		}
 		return err
 	}
 	if st.Mode()&os.ModeSymlink != 0 {
-		return fmt.Errorf("cannot download a symlink")
+		target, ferr := m.followDownloadLink(abs, home, root)
+		if ferr != nil {
+			return ferr
+		}
+		abs = target
+		st, err = os.Lstat(abs)
+		if err != nil {
+			if !root && permDenied(err) {
+				return m.writeUserFile(w, abs, home, uid, gid, name, -1)
+			}
+			return err
+		}
 	}
-	name := st.Name()
 	if st.IsDir() {
-		w.Header().Set("Content-Type", "application/gzip")
-		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.tar.gz"`, strings.ReplaceAll(name, `"`, "")))
-		gz := gzip.NewWriter(w)
-		tw := tar.NewWriter(gz)
-		_ = filepath.Walk(abs, func(path string, info os.FileInfo, walkErr error) error {
-			if walkErr != nil {
-				return nil
-			}
-			if info.Mode()&os.ModeSymlink != 0 {
-				return nil
-			}
-			relWalk, err := filepath.Rel(abs, path)
-			if err != nil || strings.HasPrefix(relWalk, "..") {
-				return nil
-			}
-			hdr, err := tar.FileInfoHeader(info, "")
-			if err != nil {
-				return nil
-			}
-			if relWalk == "." {
-				return nil
-			}
-			hdr.Name = filepath.ToSlash(relWalk)
-			if err := tw.WriteHeader(hdr); err != nil {
-				return err
-			}
-			if info.Mode().IsRegular() {
-				f, err := os.Open(path)
-				if err != nil {
-					return nil
-				}
-				_, _ = io.Copy(tw, io.LimitReader(f, 64<<20))
-				_ = f.Close()
-			}
-			return nil
-		})
-		_ = tw.Close()
-		_ = gz.Close()
-		return nil
+		return writeDirTar(w, abs, name)
 	}
 	if st.Size() > MaxUpload {
 		return fmt.Errorf("file too large to download (max 10GB)")
 	}
 	f, err := os.Open(abs)
 	if err != nil {
+		if !root && permDenied(err) {
+			return m.writeUserFile(w, abs, home, uid, gid, name, st.Size())
+		}
 		return err
 	}
 	defer f.Close()
+	setDownloadHeaders(w, name, st.Size())
+	_, _ = io.Copy(w, f)
+	return nil
+}
+
+// followDownloadLink opens the file a symlink points at when that target is
+// still inside the account. The link name is what the browser saves.
+func (m *Manager) followDownloadLink(abs, home string, root bool) (string, error) {
+	target, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return "", err
+	}
+	target = filepath.Clean(target)
+	if root {
+		if blockedRoot(target) || trashHolds("/", filepath.ToSlash(target)) {
+			return "", fmt.Errorf("cannot download a symlink")
+		}
+		return target, nil
+	}
+	if !pathAllowed(filepath.ToSlash(home), filepath.ToSlash(target), m.allow()) {
+		return "", fmt.Errorf("cannot download a symlink")
+	}
+	return target, nil
+}
+
+func setDownloadHeaders(w http.ResponseWriter, name string, size int64) {
 	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, strings.ReplaceAll(name, `"`, "")))
-	w.Header().Set("Content-Length", fmt.Sprintf("%d", st.Size()))
-	_, err = io.Copy(w, f)
-	return err
+	w.Header().Set("Content-Disposition", contentDisposition(name))
+	if size >= 0 {
+		w.Header().Set("Content-Length", fmt.Sprintf("%d", size))
+	}
+}
+
+// writeUserFile reads a file as the account. Root cannot read some mounts
+// (NFS root_squash, FUSE) even though the file list, which runs as the user, can.
+func (m *Manager) writeUserFile(w http.ResponseWriter, abs, home string, uid, gid int, name string, size int64) error {
+	if size > MaxUpload {
+		return fmt.Errorf("file too large to download (max 10GB)")
+	}
+	rc, err := m.catAsUser(abs, home, uid, gid)
+	if err != nil {
+		return err
+	}
+	defer rc.Close()
+	buf := make([]byte, 32<<10)
+	n, readErr := rc.Read(buf)
+	if n == 0 && readErr != nil && readErr != io.EOF {
+		return readErr
+	}
+	setDownloadHeaders(w, name, size)
+	if n > 0 {
+		if _, err := w.Write(buf[:n]); err != nil {
+			return nil
+		}
+	}
+	if readErr == io.EOF {
+		return nil
+	}
+	_, _ = io.Copy(w, rc)
+	return nil
+}
+
+func writeDirTar(w http.ResponseWriter, abs, name string) error {
+	w.Header().Set("Content-Type", "application/gzip")
+	w.Header().Set("Content-Disposition", contentDisposition(name+".tar.gz"))
+	gz := gzip.NewWriter(w)
+	tw := tar.NewWriter(gz)
+	_ = filepath.Walk(abs, func(path string, info os.FileInfo, walkErr error) error {
+		if walkErr != nil || info == nil {
+			return nil
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return nil
+		}
+		relWalk, err := filepath.Rel(abs, path)
+		if err != nil || relWalk == "." || strings.HasPrefix(relWalk, "..") {
+			return nil
+		}
+		if info.Mode().IsRegular() {
+			if info.Size() > MaxUpload {
+				return nil
+			}
+			f, err := os.Open(path)
+			if err != nil {
+				return nil
+			}
+			hdr, err := tar.FileInfoHeader(info, "")
+			if err != nil {
+				_ = f.Close()
+				return nil
+			}
+			hdr.Name = filepath.ToSlash(relWalk)
+			if err := tw.WriteHeader(hdr); err != nil {
+				_ = f.Close()
+				return err
+			}
+			_, _ = io.Copy(tw, f)
+			_ = f.Close()
+			return nil
+		}
+		hdr, err := tar.FileInfoHeader(info, "")
+		if err != nil {
+			return nil
+		}
+		hdr.Name = filepath.ToSlash(relWalk)
+		if info.IsDir() && !strings.HasSuffix(hdr.Name, "/") {
+			hdr.Name += "/"
+		}
+		return tw.WriteHeader(hdr)
+	})
+	_ = tw.Close()
+	_ = gz.Close()
+	return nil
 }
 
 func ensureUnpackers(kind string) {

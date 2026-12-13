@@ -159,6 +159,77 @@ func (m *Manager) call(uid, gid int, req helperReq) (*helperResp, error) {
 	return &resp, nil
 }
 
+// catAsUser streams a file the agent cannot read as root, using the account's
+// own credentials. The helper writes the bytes to stdout and errors to stderr.
+func (m *Manager) catAsUser(abs, home string, uid, gid int) (io.ReadCloser, error) {
+	if uid <= 0 {
+		return nil, fmt.Errorf("permission denied")
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	raw, err := json.Marshal(helperReq{Op: "cat", Path: abs, Home: home, Roots: m.allow()})
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.Command(self, "file-helper")
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid)},
+	}
+	cmd.Stdin = bytes.NewReader(raw)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	return &userFile{stdout: stdout, cmd: cmd, stderr: &stderr}, nil
+}
+
+type userFile struct {
+	stdout io.ReadCloser
+	cmd    *exec.Cmd
+	stderr *bytes.Buffer
+	done   bool
+	err    error
+}
+
+func (u *userFile) Read(p []byte) (int, error) {
+	n, err := u.stdout.Read(p)
+	if err == io.EOF {
+		if werr := u.finish(); werr != nil && n == 0 {
+			return 0, werr
+		}
+	}
+	return n, err
+}
+
+func (u *userFile) Close() error {
+	_ = u.stdout.Close()
+	return u.finish()
+}
+
+func (u *userFile) finish() error {
+	if u.done {
+		return u.err
+	}
+	u.done = true
+	werr := u.cmd.Wait()
+	if werr != nil {
+		msg := strings.TrimSpace(u.stderr.String())
+		if msg == "" {
+			msg = werr.Error()
+		}
+		u.err = fmt.Errorf("%s", msg)
+		return u.err
+	}
+	return nil
+}
+
 func (m *Manager) List(username, rel string, root bool) (*rpc.FileListResp, error) {
 	if root {
 		return m.rootList(rel)
@@ -368,6 +439,10 @@ func HelperMain() {
 		writeHelper(helperResp{Error: err.Error()})
 		return
 	}
+	if req.Op == "cat" {
+		helperCat(req)
+		return
+	}
 	if err := stillJailed(req.Home, req.Path, req.Roots); err != nil {
 		writeHelper(helperResp{Error: err.Error()})
 		return
@@ -384,6 +459,57 @@ func HelperMain() {
 		return
 	}
 	writeHelper(resp)
+}
+
+func helperCat(req helperReq) {
+	fail := func(err error) {
+		if err == nil {
+			return
+		}
+		fmt.Fprintln(os.Stderr, err.Error())
+		os.Exit(1)
+	}
+	if err := stillJailed(req.Home, req.Path, req.Roots); err != nil {
+		fail(err)
+	}
+	st, err := os.Lstat(req.Path)
+	if err != nil {
+		fail(err)
+		return
+	}
+	if st.Mode()&os.ModeSymlink != 0 {
+		target, err := filepath.EvalSymlinks(req.Path)
+		if err != nil {
+			fail(err)
+			return
+		}
+		if err := stillJailed(req.Home, target, req.Roots); err != nil {
+			fail(fmt.Errorf("cannot download a symlink"))
+			return
+		}
+		req.Path = target
+		st, err = os.Lstat(req.Path)
+		if err != nil {
+			fail(err)
+			return
+		}
+	}
+	if !st.Mode().IsRegular() {
+		fail(fmt.Errorf("cannot download"))
+		return
+	}
+	if st.Size() > MaxUpload {
+		fail(fmt.Errorf("file too large to download (max 10GB)"))
+		return
+	}
+	f, err := os.Open(req.Path)
+	if err != nil {
+		fail(err)
+		return
+	}
+	defer f.Close()
+	_, err = io.Copy(os.Stdout, io.LimitReader(f, st.Size()))
+	fail(err)
 }
 
 func stillJailed(home, target string, roots []string) error {

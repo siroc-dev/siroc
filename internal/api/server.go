@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"html"
 	"io"
 	"io/fs"
 	"log"
@@ -1314,7 +1315,7 @@ func (s *Server) downloadFile(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := s.Agent.FileDownload(username, r.URL.Query().Get("path"), root, s.fileRoots(username, root)...)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		writeDownloadErr(w, r, http.StatusBadRequest, err)
 		return
 	}
 	defer res.Body.Close()
@@ -3071,6 +3072,44 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 
 func writeErr(w http.ResponseWriter, status int, err error) {
 	writeJSON(w, status, map[string]string{"error": err.Error()})
+}
+
+// downloadAsNavigation is a browser click on the download link, not fetch().
+// Fetch sends Sec-Fetch-Mode: cors. A link click sends navigate, or Accept: text/html.
+func downloadAsNavigation(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	switch r.Header.Get("Sec-Fetch-Mode") {
+	case "navigate":
+		return true
+	case "cors", "no-cors", "same-origin", "websocket":
+		return false
+	}
+	return strings.Contains(r.Header.Get("Accept"), "text/html")
+}
+
+// writeDownloadErr keeps a failed download on the file manager.
+// A link click would otherwise replace the page with JSON. The page alerts and goes back.
+// fetch() still receives JSON so image preview can show the message.
+func writeDownloadErr(w http.ResponseWriter, r *http.Request, status int, err error) {
+	if !downloadAsNavigation(r) {
+		writeErr(w, status, err)
+		return
+	}
+	if status == http.StatusUnauthorized {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
+	raw, mErr := json.Marshal(err.Error())
+	if mErr != nil {
+		raw = []byte(`"Download failed"`)
+	}
+	js := strings.ReplaceAll(string(raw), "<", `\u003c`)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_, _ = fmt.Fprintf(w, "<!doctype html><meta charset=\"utf-8\"><title>Download failed</title><p>%s</p><script>alert(%s);history.back();</script>", html.EscapeString(err.Error()), js)
 }
 
 func fileServer(r chi.Router, _ string, root fs.FS) {

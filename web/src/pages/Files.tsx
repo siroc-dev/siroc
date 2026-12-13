@@ -46,6 +46,7 @@ import {
   UploadOutlined,
 } from "@ant-design/icons";
 import { api, redirectIfSessionExpired, UploadCancelled, uploadWasCancelled } from "@/lib/api";
+import { browserDownload } from "@/lib/browserDownload";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { languageFromPath } from "@/lib/fileLang";
 import { filesFromDrop } from "@/lib/dropFiles";
@@ -691,29 +692,9 @@ export function Files() {
     }
   }
 
-  async function download(e: Entry) {
-    try {
-      const q = new URLSearchParams({ user, path: e.path });
-      const res = await fetch(`/api/files/download?${q}`, { credentials: "include" });
-      if (!res.ok) {
-        if (redirectIfSessionExpired(res.status, "/api/files/download")) return;
-        const data = await res.json().catch(() => ({}));
-        throw new Error((data as { error?: string }).error || "Download failed");
-      }
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      const cd = res.headers.get("Content-Disposition") || "";
-      const m = /filename="?([^"]+)"?/.exec(cd);
-      a.href = url;
-      a.download = m?.[1] || (e.isDir ? `${e.name}.tar.gz` : e.name);
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-    } catch (err) {
-      message.error(err instanceof Error ? err.message : "Download failed");
-    }
+  function download(e: Entry) {
+    const q = new URLSearchParams({ user, path: e.path });
+    browserDownload(`/api/files/download?${q.toString()}`);
   }
 
   function confirmExtract(e: Entry) {
@@ -1065,7 +1046,7 @@ export function Files() {
     if (key === "preview" && one) void previewImage(one);
     if (key === "rename" && one) openRename(one);
     if (key === "download") {
-      for (const e of items.filter((x) => !x.isDir)) void download(e);
+      for (const e of items) download(e);
     }
     if (key === "terminal" && one) openTerminal(one.path);
     if (key === "extract" && one) confirmExtract(one);
